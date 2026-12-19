@@ -33,13 +33,13 @@ dependencies {
 // Standalone installer: the child JVM must not open the mod JAR it replaces.
 def updateHelperArchive = tasks.register('updateHelperJar', Jar) {
     dependsOn tasks.named('compileJava')
-    archiveFileName = 'cheatclient-update-helper.jar'
+    archiveFileName = 'vantuz-update-helper.jar'
     destinationDirectory = layout.buildDirectory.dir('update-helper')
     from(sourceSets.main.output.classesDirs) {
-        include 'com/he/cheatclient/util/update/**'
+        include 'com/he/vantuz/util/update/**'
     }
     manifest {
-        attributes('Main-Class': 'com.he.cheatclient.util.update.UpdateHelper')
+        attributes('Main-Class': 'com.he.vantuz.util.update.UpdateHelper')
     }
     preserveFileTimestamps = false
     reproducibleFileOrder = true
@@ -66,7 +66,7 @@ java {
 tasks.register('attackTimingCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.util.AttackTimerCheck'
+    mainClass = 'com.he.vantuz.util.AttackTimerCheck'
     enableAssertions = true
 }
 
@@ -75,7 +75,7 @@ check.dependsOn attackTimingCheck
 tasks.register('silentAimCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.util.SilentAimCheck'
+    mainClass = 'com.he.vantuz.util.SilentAimCheck'
     enableAssertions = true
 }
 
@@ -84,7 +84,7 @@ check.dependsOn silentAimCheck
 tasks.register('themeColorCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.gui.ThemeColorCheck'
+    mainClass = 'com.he.vantuz.gui.ThemeColorCheck'
     enableAssertions = true
 }
 
@@ -93,14 +93,14 @@ check.dependsOn themeColorCheck
 tasks.register('mediaLayoutCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.module.render.MediaLayoutCheck'
+    mainClass = 'com.he.vantuz.module.render.MediaLayoutCheck'
     enableAssertions = true
 }
 
 tasks.register('hudAnchorCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.gui.HudAnchorCheck'
+    mainClass = 'com.he.vantuz.gui.HudAnchorCheck'
     enableAssertions = true
 }
 
@@ -112,11 +112,11 @@ test {
 }
 
 def mediaReviewChecks = [
-        mediaBridgeCheck        : 'com.he.cheatclient.module.render.MediaBridgeCheck',
-        mediaContainerInputCheck: 'com.he.cheatclient.module.render.MediaContainerInputCheck',
-        mediaClockCheck         : 'com.he.cheatclient.module.render.MediaClockCheck',
-        mediaAdaptiveCheck      : 'com.he.cheatclient.module.render.MediaAdaptiveCheck',
-        panicCheck              : 'com.he.cheatclient.config.PanicCheck',
+        mediaBridgeCheck        : 'com.he.vantuz.module.render.MediaBridgeCheck',
+        mediaContainerInputCheck: 'com.he.vantuz.module.render.MediaContainerInputCheck',
+        mediaClockCheck         : 'com.he.vantuz.module.render.MediaClockCheck',
+        mediaAdaptiveCheck      : 'com.he.vantuz.module.render.MediaAdaptiveCheck',
+        panicCheck              : 'com.he.vantuz.config.PanicCheck',
 ]
 mediaReviewChecks.each { name, entryPoint ->
     def mediaCheck = tasks.register(name, JavaExec) {
@@ -129,14 +129,14 @@ mediaReviewChecks.each { name, entryPoint ->
 }
 
 def clientChatChecks = [
-        clientChatFormattingCheck   : 'com.he.cheatclient.gui.ClientChatFormattingCheck',
-        clientChatPresenceCheck     : 'com.he.cheatclient.relay.ClientChatPresenceCheck',
-        clientChatVisibilityCheck   : 'com.he.cheatclient.relay.ClientChatVisibilityCheck',
-        clientChatPeerCardCheck     : 'com.he.cheatclient.gui.ClientChatPeerCardCheck',
-        clientChatRetryCheck        : 'com.he.cheatclient.relay.ClientChatRetryCheck',
-        clientChatRoomsCheck        : 'com.he.cheatclient.relay.ClientChatRoomsCheck',
-        clientChatNotificationsCheck: 'com.he.cheatclient.gui.ClientChatNotificationsCheck',
-        clientChatSettingsCheck     : 'com.he.cheatclient.config.ClientChatSettingsCheck',
+        clientChatFormattingCheck   : 'com.he.vantuz.gui.ClientChatFormattingCheck',
+        clientChatPresenceCheck     : 'com.he.vantuz.relay.ClientChatPresenceCheck',
+        clientChatVisibilityCheck   : 'com.he.vantuz.relay.ClientChatVisibilityCheck',
+        clientChatPeerCardCheck     : 'com.he.vantuz.gui.ClientChatPeerCardCheck',
+        clientChatRetryCheck        : 'com.he.vantuz.relay.ClientChatRetryCheck',
+        clientChatRoomsCheck        : 'com.he.vantuz.relay.ClientChatRoomsCheck',
+        clientChatNotificationsCheck: 'com.he.vantuz.gui.ClientChatNotificationsCheck',
+        clientChatSettingsCheck     : 'com.he.vantuz.config.ClientChatSettingsCheck',
 ]
 clientChatChecks.each { name, entryPoint ->
     def clientChatCheck = tasks.register(name, JavaExec) {
@@ -150,11 +150,11 @@ clientChatChecks.each { name, entryPoint ->
 
 
 def overheadChecks = [
-        itemPanelCheck        : 'com.he.cheatclient.gui.ItemPanelCheck',
-        nameplateCheck        : 'com.he.cheatclient.gui.NameplateCheck',
-        overheadEditorCheck   : 'com.he.cheatclient.gui.OverheadEditorCheck',
-        overheadGeometryCheck : 'com.he.cheatclient.gui.OverheadGeometryCheck',
-        overheadProfileCheck  : 'com.he.cheatclient.config.OverheadProfileCheck',
+        itemPanelCheck        : 'com.he.vantuz.gui.ItemPanelCheck',
+        nameplateCheck        : 'com.he.vantuz.gui.NameplateCheck',
+        overheadEditorCheck   : 'com.he.vantuz.gui.OverheadEditorCheck',
+        overheadGeometryCheck : 'com.he.vantuz.gui.OverheadGeometryCheck',
+        overheadProfileCheck  : 'com.he.vantuz.config.OverheadProfileCheck',
 ]
 overheadChecks.each { name, entryPoint ->
     def overheadCheck = tasks.register(name, JavaExec) {
@@ -170,7 +170,7 @@ overheadChecks.each { name, entryPoint ->
 tasks.register('updateTransactionCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.util.update.UpdateTransactionCheck'
+    mainClass = 'com.he.vantuz.util.update.UpdateTransactionCheck'
     enableAssertions = true
 }
 
@@ -179,7 +179,7 @@ tasks.named('check') { dependsOn(tasks.named('updateTransactionCheck')) }
 tasks.register('updaterManifestCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.util.UpdaterManifestCheck'
+    mainClass = 'com.he.vantuz.util.UpdaterManifestCheck'
     enableAssertions = true
 }
 
@@ -188,20 +188,20 @@ tasks.named('check') { dependsOn(tasks.named('updaterManifestCheck')) }
 tasks.register('updateHandoffCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.util.update.UpdateHandoffCheck'
+    mainClass = 'com.he.vantuz.util.update.UpdateHandoffCheck'
     enableAssertions = true
 }
 
 tasks.named('check') { dependsOn(tasks.named('updateHandoffCheck')) }
 
 def manualCombatChecks = [
-        noMissCheck          : 'com.he.cheatclient.module.combat.NoMissCheck',
-        fullChargeCheck      : 'com.he.cheatclient.module.combat.FullChargeCheck',
-        autoArmorCheck       : 'com.he.cheatclient.config.AutoArmorCheck',
-        middleClickGestureCheck: 'com.he.cheatclient.module.extras.MiddleClickGestureCheck',
-        spearItemsCheck      : 'com.he.cheatclient.module.combat.SpearItemsCheck',
-        perfectDelayCheck    : 'com.he.cheatclient.module.combat.PerfectDelayCheck',
-        manualAttackGateCheck: 'com.he.cheatclient.module.combat.ManualAttackGateCheck',
+        noMissCheck          : 'com.he.vantuz.module.combat.NoMissCheck',
+        fullChargeCheck      : 'com.he.vantuz.module.combat.FullChargeCheck',
+        autoArmorCheck       : 'com.he.vantuz.config.AutoArmorCheck',
+        middleClickGestureCheck: 'com.he.vantuz.module.extras.MiddleClickGestureCheck',
+        spearItemsCheck      : 'com.he.vantuz.module.combat.SpearItemsCheck',
+        perfectDelayCheck    : 'com.he.vantuz.module.combat.PerfectDelayCheck',
+        manualAttackGateCheck: 'com.he.vantuz.module.combat.ManualAttackGateCheck',
 ]
 manualCombatChecks.each { name, entryPoint ->
     def manualCombatCheck = tasks.register(name, JavaExec) {
@@ -214,10 +214,10 @@ manualCombatChecks.each { name, entryPoint ->
 }
 
 def crosshairChecks = [
-        crosshairSettingsCheck    : 'com.he.cheatclient.gui.crosshair.CrosshairSettingsCheck',
-        crosshairCheck            : 'com.he.cheatclient.gui.crosshair.CrosshairCheck',
-        crosshairEditorLayoutCheck: 'com.he.cheatclient.gui.CrosshairEditorLayoutCheck',
-        crosshairStoreCheck       : 'com.he.cheatclient.gui.crosshair.CrosshairStoreCheck',
+        crosshairSettingsCheck    : 'com.he.vantuz.gui.crosshair.CrosshairSettingsCheck',
+        crosshairCheck            : 'com.he.vantuz.gui.crosshair.CrosshairCheck',
+        crosshairEditorLayoutCheck: 'com.he.vantuz.gui.CrosshairEditorLayoutCheck',
+        crosshairStoreCheck       : 'com.he.vantuz.gui.crosshair.CrosshairStoreCheck',
 ]
 crosshairChecks.each { name, entryPoint ->
     def crosshairCheckTask = tasks.register(name, JavaExec) {
@@ -232,23 +232,23 @@ crosshairChecks.each { name, entryPoint ->
 tasks.register('hudPanelCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.he.cheatclient.gui.HudPanelCheck'
+    mainClass = 'com.he.vantuz.gui.HudPanelCheck'
     enableAssertions = true
 }
 
 tasks.named('check') { dependsOn(tasks.named('hudPanelCheck')) }
 
 def statisticsChecks = [
-        autoReconnectCheck     : 'com.he.cheatclient.module.extras.AutoReconnectCheck',
-        statisticsSettingsCheck: 'com.he.cheatclient.config.StatisticsSettingsCheck',
-        fightTrackerCheck    : 'com.he.cheatclient.module.render.FightTrackerCheck',
-        statisticsHudCheck   : 'com.he.cheatclient.module.render.StatisticsHudCheck',
-        statisticsCheck      : 'com.he.cheatclient.statistics.StatisticsCheck',
-        centerShellCheck     : 'com.he.cheatclient.gui.statistics.CenterShellCheck',
-        centerDataCheck      : 'com.he.cheatclient.gui.statistics.CenterDataCheck',
-        centerAnalyticsCheck : 'com.he.cheatclient.gui.statistics.CenterAnalyticsCheck',
-        centerHistoryCheck   : 'com.he.cheatclient.gui.statistics.CenterHistoryCheck',
-        centerExportCheck    : 'com.he.cheatclient.gui.statistics.CenterExportCheck',
+        autoReconnectCheck     : 'com.he.vantuz.module.extras.AutoReconnectCheck',
+        statisticsSettingsCheck: 'com.he.vantuz.config.StatisticsSettingsCheck',
+        fightTrackerCheck    : 'com.he.vantuz.module.render.FightTrackerCheck',
+        statisticsHudCheck   : 'com.he.vantuz.module.render.StatisticsHudCheck',
+        statisticsCheck      : 'com.he.vantuz.statistics.StatisticsCheck',
+        centerShellCheck     : 'com.he.vantuz.gui.statistics.CenterShellCheck',
+        centerDataCheck      : 'com.he.vantuz.gui.statistics.CenterDataCheck',
+        centerAnalyticsCheck : 'com.he.vantuz.gui.statistics.CenterAnalyticsCheck',
+        centerHistoryCheck   : 'com.he.vantuz.gui.statistics.CenterHistoryCheck',
+        centerExportCheck    : 'com.he.vantuz.gui.statistics.CenterExportCheck',
 ]
 statisticsChecks.each { name, entryPoint ->
     def statisticsCheckTask = tasks.register(name, JavaExec) {
@@ -261,16 +261,16 @@ statisticsChecks.each { name, entryPoint ->
 }
 
 def galleryChecks = [
-    galleryLibraryCheck: 'com.he.cheatclient.gallery.GalleryLibraryCheck',
-    galleryThumbnailCheck: 'com.he.cheatclient.gallery.GalleryThumbnailCheck',
-    galleryScreenCheck: 'com.he.cheatclient.gui.gallery.GalleryScreenCheck',
-    galleryViewerCheck: 'com.he.cheatclient.gui.gallery.GalleryViewerCheck',
-    galleryViewerTextureCheck: 'com.he.cheatclient.gallery.GalleryViewerTextureCheck',
-    galleryActionsCheck: 'com.he.cheatclient.gallery.GalleryActionsCheck',
-    galleryCaptureCheck: 'com.he.cheatclient.gallery.GalleryCaptureCheck',
-    galleryShotFileCheck: 'com.he.cheatclient.gallery.GalleryShotFileCheck',
-    galleryCaptureUiCheck: 'com.he.cheatclient.gallery.GalleryCaptureUiCheck',
-    galleryLinksCheck: 'com.he.cheatclient.gui.gallery.GalleryLinksCheck',
+    galleryLibraryCheck: 'com.he.vantuz.gallery.GalleryLibraryCheck',
+    galleryThumbnailCheck: 'com.he.vantuz.gallery.GalleryThumbnailCheck',
+    galleryScreenCheck: 'com.he.vantuz.gui.gallery.GalleryScreenCheck',
+    galleryViewerCheck: 'com.he.vantuz.gui.gallery.GalleryViewerCheck',
+    galleryViewerTextureCheck: 'com.he.vantuz.gallery.GalleryViewerTextureCheck',
+    galleryActionsCheck: 'com.he.vantuz.gallery.GalleryActionsCheck',
+    galleryCaptureCheck: 'com.he.vantuz.gallery.GalleryCaptureCheck',
+    galleryShotFileCheck: 'com.he.vantuz.gallery.GalleryShotFileCheck',
+    galleryCaptureUiCheck: 'com.he.vantuz.gallery.GalleryCaptureUiCheck',
+    galleryLinksCheck: 'com.he.vantuz.gui.gallery.GalleryLinksCheck',
 ]
 galleryChecks.each { name, entryPoint ->
     def task = tasks.register(name, JavaExec) {
@@ -284,9 +284,9 @@ galleryChecks.each { name, entryPoint ->
 
 
 def hotfix97Checks = [
-    clickGuiTabBarCheck    : 'com.he.cheatclient.gui.ClickGuiTabBarCheck',
-    duelServerMessageCheck : 'com.he.cheatclient.statistics.DuelServerMessageCheck',
-    duelOutcomeCheck       : 'com.he.cheatclient.statistics.DuelOutcomeCheck',
+    clickGuiTabBarCheck    : 'com.he.vantuz.gui.ClickGuiTabBarCheck',
+    duelServerMessageCheck : 'com.he.vantuz.statistics.DuelServerMessageCheck',
+    duelOutcomeCheck       : 'com.he.vantuz.statistics.DuelOutcomeCheck',
 ]
 hotfix97Checks.each { name, entryPoint ->
     def task = tasks.register(name, JavaExec) {
@@ -297,3 +297,12 @@ hotfix97Checks.each { name, entryPoint ->
     }
     tasks.named('check') { dependsOn(task) }
 }
+
+tasks.register('legacyVantuzMigrationCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.config.LegacyVantuzMigrationCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('legacyVantuzMigrationCheck')) }

@@ -1,11 +1,11 @@
-"""Builds ready-to-use cheatclient profiles from the live config as a template."""
+"""Builds ready-to-use Vantuz profiles from the live config as a template."""
 
 import json
 import os
 import shutil
 
-SRC = r"C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11\config\cheatclient.json"
-DST = r"C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11\config\cheatclient\profiles"
+SRC = r"C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11\config\vantuz.json"
+DST = r"C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11\config\vantuz\profiles"
 
 HUD_MINIMAL = {
     "FpsWidget": {"Offset X": -170.0, "Offset Y": -60.0},

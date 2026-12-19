@@ -1,4 +1,4 @@
-# Installs the built cheatclient jar safely.
+# Installs the built vantuz jar safely.
 #   .\install.ps1            - close the game, copy the newest build, verify it
 #   .\install.ps1 -NoKill    - copy only (the game must not be running)
 param(
@@ -39,10 +39,12 @@ if ($game -and -not $NoKill) {
 $version = (Get-Content "$root\gradle.properties" |
     Where-Object { $_ -match '^\s*mod_version\s*=' }) -replace '^\s*mod_version\s*=\s*', ''
 $version = $version.Trim()
-$jar = Join-Path $root "build\libs\cheatclient-$version.jar"
+$jar = Join-Path $root "build\libs\vantuz-$version.jar"
 if (-not (Test-Path $jar)) { throw "build not found: $jar (run gradlew build first)" }
 
-$target = Join-Path $mods "cheatclient-$version.jar"
+$target = Join-Path $mods "vantuz-$version.jar"
+Get-ChildItem $mods -Filter "vantuz-*.jar" | Remove-Item -Force
+# The previous name must not stay next to the new JAR (two mods, same config).
 Get-ChildItem $mods -Filter "cheatclient-*.jar" | Remove-Item -Force
 Copy-Item $jar $target -Force
 

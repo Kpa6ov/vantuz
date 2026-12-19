@@ -1,213 +1,187 @@
-# Handoff: CheatClient (Fabric 1.21.11)
+# Handoff: Vantuz (Fabric 1.21.11)
 
-Дата: 2026-11-28  
-Проект: `C:\Users\wwwKp\Documents\Проект по умолчанию\cheatclient`  
-Профиль Modrinth: `C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11`  
-Установленный jar: `...\mods\cheatclient-1.0.0.jar` — 849 225 байт, SHA-256 `79BF52774D7224403495CC5C0DB072A6EAFB19DF3290999B584BD305EAFDCEA0`
+Актуально на 2026-12-19. Проект — клиентский Fabric-мод для Minecraft Java 1.21.11,
+Java 21, Yarn 1.21.11+build.6, Gradle wrapper в корне рабочей копии.
 
-## 0. TL;DR для DSH
+## 1. Что сейчас в дереве
 
-- Проект — клиентский Fabric-мод для Minecraft 1.21.11, Java 21, Gradle/Loom. Сборка: `.\gradlew.bat build`.
-- В `Extras` добавлены 16 модулей: 5 чатовых (`ChatFilter`, `ChatTimestamp`, `AntiSpam`, `ChatPrefix`, `DeathCoords`) и 11 «Meteor-style» (`AutoTotem`, `AutoArmor`, `AutoLog`, `NoSlow`, `MiddleClickPearl`, `TargetHUD`, `Nametags`, `NoHurtCam`, `HitMarker`, `AutoReconnect`, `InventoryMove`).
-- Добавлен общий `TextInputScreen` для редактирования TextSetting; `SettingRow` открывает его по клику.
-- Исправлен баг: медиа-клавиши (крутилка громкости) приходили как `GLFW_KEY_UNKNOWN = -1` и совпадали с пустыми биндами (`-1`) у всех модулей — включались все модули сразу. Теперь `key <= 0` игнорируется, а переключаются только реально забинженные модули.
-- Исправлен краш `DeathCoords`: чат/буфер нельзя трогать из packet-handler потока; теперь смерть только сохраняет поля, а вывод идёт в `onTick` (поля `volatile`).
-- Чат-функции и `DeathCoords` протестированы на локальном Paper 1.21.11. 11 ранних модулей в рантайме не тестировались — это главный оставшийся чек-лист.
-- Изменения **не закоммичены**: в git только один initial commit, все наработки — modified/untracked. Если DSH на другой машине, переноси всю папку проекта, а не только этот файл.
+- Версия мода: `1.1.0` (`gradle.properties`; релиз с мостом от 1.0.98).
+- Mod id, namespace, assets namespace: `vantuz`. `rootProject.name = 'vantuz'`,
+  `archives_base_name = vantuz`.
+- Java-пакет: `com.he.vantuz` (был `com.he.cheatclient`). Главный класс:
+  `src/main/java/com/he/vantuz/VantuzClient.java`; entrypoint в `fabric.mod.json` —
+  `com.he.vantuz.VantuzClient`; mixin-конфиги — `vantuz.mixins.json` и
+  `vantuz.xaero.mixins.json` (package `com.he.vantuz.mixin`).
+- Ресурсы: `src/main/resources/assets/vantuz/**` (шрифты с namespace `vantuz:...`),
+  `src/main/resources/resourcepacks/pvp/pack.mcmeta` — описание «Vantuz PvP: ...».
+- Сборка: `.\gradlew.bat build --console=plain` → `build/libs/vantuz-1.1.0.jar`
+  (и `vantuz-1.1.0-sources.jar`) и `build/update-helper/vantuz-update-helper.jar`.
+  Helper встраивается в мод-JAR как `vantuz-update-helper.jar`, его `Main-Class` —
+  `com.he.vantuz.util.update.UpdateHelper`.
+- Обновление: `Kpa6ov/vantuz` — `raw.githubusercontent.com/Kpa6ov/vantuz/main/dist/latest.json`,
+  артефакты `vantuz-<version>.jar`. Старый фид `Kpa6ov/cheatclient` остаётся жив
+  **всегда** и отдаёт только мост `cheatclient 1.0.99`; Vantuz в нём не публикуется.
+  Старый официальный URL манифеста в мигрированном `AutoUpdate.Manifest` —
+  **алиас** нового фида: `Updater.canonicalManifest()` (старый URL → `DEFAULT_MANIFEST`)
+  применяется в `checkForVersion` (через `check`), `download(String)` и
+  `readRelease`, поэтому выпуск, `Release.source`, сравнение при установке и
+  `changelog.json` всегда относятся к `Kpa6ov/vantuz`. `isOfficialManifest()` true
+  для обоих официальных URL; `validate(official=true)` по-прежнему принимает
+  префиксы обоих каналов (raw/dist и releases/download) и
+  `release-assets.githubusercontent.com`; посторонние URL отклоняются.
+- Конфиг: `config/vantuz.json`, каталог `config/vantuz/` (profiles, hud,
+  crosshair-v1.json, media и остальное), `config/vantuz-favorites.txt`,
+  `config/vantuz-packets.log`. В корне папки игры: `.vantuz-update`. Индекс
+  галереи и его sidecar-файлы лежат в `screenshots/`: `.vantuz-gallery-v1`,
+  `.vantuz-gallery-v1.bak`, `.vantuz-gallery-v1.move`, `.vantuz-gallery-v1.lock`
+  (`GalleryLibrary` использует `gameDir/screenshots` как корень).
+- Внутренние имена: потоки `vantuz-*`, env-переменные `VANTUZ_MEDIA_FILTER/OWNER/TIMEOUT`,
+  имена временных каталогов тестов и classpath-проверок — с `vantuz`.
 
-## 1. Среда и пути
+Подробности ренейма — `build/rename-vantuz/REPORT.md`; релиза 1.1.0 и моста —
+`build/release-vantuz-1.1.0/REPORT.md`. История решений — `DEVLOG.md` (записи от 19.12).
 
-- JDK: `C:\Program Files\Java\jdk-21.0.10`
-- Gradle wrapper: `gradle-9.2.0`, Fabric Loom 1.14.10
-- Modrinth-профиль: `C:\Users\wwwKp\AppData\Roaming\ModrinthApp\profiles\Fabric 1.21.11`
-- Конфиг клиента: `...\config\cheatclient.json`
-- Лог клиента: `...\logs\latest.log`
-- Моды: `...\mods\`
-- Оригинальный Paper-сервер (не трогали, сейчас не запущен): `C:\Users\wwwKp\server` (порт 25565)
-- Тестовый сервер (копия, сейчас запущен): `C:\Users\wwwKp\AppData\Local\Temp\opencode\cc-test-server` (порт 25566, RCON 25575)
-- RCON-хелпер: `C:\Users\wwwKp\AppData\Local\Temp\opencode\cc-rcon.py`
+## 2. Миграция старого состояния
 
-## 2. Сборка, установка, запуск
+`com.he.vantuz.config.LegacyVantuzMigration` вызывается **первой строкой**
+`VantuzClient.onInitializeClient()` — до регистрации ресурс-пака, до
+`new ConfigManager()`/`load()`, до `Statistics.init()`, `GalleryCapture.install()`,
+`CrosshairStore.get().start()` и до любых обращений к путям обновления.
+
+Переносит (только если старый путь есть, а нового ещё нет):
+
+| Старый путь | Новый путь |
+| --- | --- |
+| `config/cheatclient.json` | `config/vantuz.json` |
+| `config/cheatclient/` (рекурсивно весь каталог) | `config/vantuz/` |
+| `config/cheatclient-favorites.txt` | `config/vantuz-favorites.txt` |
+| `config/cheatclient-packets.log` | `config/vantuz-packets.log` |
+| `<gameDir>/.cheatclient-update` | `<gameDir>/.vantuz-update` |
+| `<gameDir>/screenshots/.cheatclient-gallery-v1` | `<gameDir>/screenshots/.vantuz-gallery-v1` |
+| `<gameDir>/screenshots/.cheatclient-gallery-v1.bak` | `<gameDir>/screenshots/.vantuz-gallery-v1.bak` |
+| `<gameDir>/screenshots/.cheatclient-gallery-v1.move` | `<gameDir>/screenshots/.vantuz-gallery-v1.move` |
+| `<gameDir>/screenshots/.cheatclient-gallery-v1.lock` | `<gameDir>/screenshots/.vantuz-gallery-v1.lock` |
+
+Правила: при существующем новом пути старый не трогается (оба остаются, новый не
+перезаписывается); старого нет — no-op; ошибка `IOException`/`RuntimeException`
+логируется `warn` и не роняет клиент; после переноса старого нет, повторный запуск
+ничего не делает. `migrate(Path configDir, Path gameDir)` возвращает число
+перенесённых записей и пригоден для временных каталогов без игры.
+
+У только что перенесённых `config/vantuz.json` и `config/vantuz/profiles/*.json`
+значение `modules.ClientChat.settings.Room`, равное ровно `cheatclient`, меняется
+на `vantuz`; файлы с другим значением, без `ClientChat` или некорректным JSON не
+переписываются (последний случай только логируется `warn`). Уже существующие
+новые файлы при конфликте не изменяются. `AutoUpdate.Manifest` не переписывается:
+старый официальный URL принимает `Updater` (см. §1).
+
+Проверка: `LegacyVantuzMigrationCheck` (JavaExec-задача
+`legacyVantuzMigrationCheck`, подключена к `check`) — только временные каталоги
+и Gson для чтения JSON; проверяет old-only (все девять записей: 4 в config, updater
+в корне игры, 4 файла галереи в `screenshots/`, вложенные файлы и содержимое,
+переписывание `Room` в конфиге и профиле, сохранение прочих настроек и
+`Manifest`), both-exist (ничего не перезаписано/не слито и новые `Room` не
+переписаны), пустой no-op, повторный запуск и то, что файл-двойник галереи в
+корне игры и `.bak/.move/.lock` в корне не ищутся и не переносятся.
+
+**Реальные `run/config/cheatclient*` не мигрировались** в рамках этой правки — они
+перенесутся при первом запуске клиента на `run/`. Для проверки без влияния на
+рабочий `run/` используйте копию каталога игры (см. §5).
+
+## 3. Сборка и проверки
 
 ```powershell
-cd "C:\Users\wwwKp\Documents\Проект по умолчанию\cheatclient"
+# из корня рабочей копии
 .\gradlew.bat build --console=plain
 ```
 
-В сборку входят проверки:
-- `attackTimingCheck`
-- `themeColorCheck`
+- Лог релиза 1.1.0: `build/release-vantuz-1.1.0/build.log` (`build --console=plain`);
+  итог `BUILD SUCCESSFUL`, `72 actionable tasks: 67 executed, 5 up-to-date`;
+  62 JavaExec-проверки `*Check` — все 62 исполнены, ни одной
+  `UP-TO-DATE`/`SKIPPED`. Более ранние логи — `build/rename-vantuz/fix-build.log`
+  (`--rerun-tasks`, 72 executed) и `build/rename-vantuz/build.log`.
+  В исходном `HEAD` было 61 JavaExec-проверка; новая миграционная — 62-я, ни одна
+  не удалена. Все 62 печатают `PASS`/успешный итог.
+- Jar-проверки: `build/libs/vantuz-1.1.0.jar` — 3 373 816 байт, SHA-256
+  `93a17cf8675a155ac104cbf38d999d7e3de4ed2e146e59eb20e1d9ffe434de82`;
+  `fabric.mod.json` внутри JAR — id `vantuz`, name `Vantuz`, version `1.1.0`,
+  icon `assets/vantuz/icon.png`, entrypoint `com.he.vantuz.VantuzClient`, mixins
+  `vantuz.mixins.json` и `vantuz.xaero.mixins.json`; в JAR есть
+  `com/he/vantuz/VantuzClient.class`, `com/he/vantuz/gui/VantuzLogo.class`,
+  `assets/vantuz/**` (61 запись, включая `textures/gui/vantuz_logo.png` и
+  `icon.png`), helper; все 52 + 1 mixin-классов из конфигов найдены в JAR.
+- `dist/` подготовлен под фид 1.1.0: `dist/vantuz-1.1.0.jar`, `dist/latest.json`
+  (version 1.1.0, url нового фида, sha256 совпадает с JAR), `dist/changelog.json`
+  с записью 1.1.0 в начале; старый `dist/cheatclient-1.0.98.jar` удалён.
+- Остаточные вхождения старого имени в рабочем дереве намеренные: константы
+  миграции и её тест, legacy-фильтры очистки в `install.ps1`/`publish.ps1`,
+  исторические разделы `DEVLOG.md`/`UPDATER-RECOVERY.md`/`NOTES-mace-vulcan.md`,
+  внешний скилл `cheatclient-ui` в `AGENTS.md`, а также нетронутые `build/`,
+  `run/`, `design/`, логи.
 
-Установка:
+## 4. install.ps1 и publish.ps1
 
-1. Закрыть игру.
-2. Скопировать `build\libs\cheatclient-1.0.0.jar` в `...\mods\cheatclient-1.0.0.jar`.
-3. Запустить профиль Fabric 1.21.11 через Modrinth.
-4. В `latest.log` должно быть `cheatclient loaded with 51 modules`, без ошибок миксинов.
+- `install.ps1`: копирует `build\libs\vantuz-<version>.jar` в
+  `<mods>\vantuz-<version>.jar`, удаляет прежние `vantuz-*.jar` и legacy
+  `cheatclient-*.jar`. **Не запускать в этой задаче** — скрипт закрывает Minecraft.
+- `publish.ps1`: `rawBase` и URL манифеста — `Kpa6ov/vantuz`; копирует
+  `dist\vantuz-<version>.jar`, чистит старые `vantuz-*.jar` и legacy
+  `cheatclient-*.jar` в `dist`. Перед commit проверяет, что `src/`,
+  `build.gradle`, `settings.gradle` закоммичены; перед push требует, чтобы
+  `origin` вёл на `Kpa6ov/vantuz`, и отказывается пушить, если URL содержит
+  `Kpa6ov/cheatclient`. Скрипт коммитит только `dist` и `gradle.properties`,
+  поэтому первый полный релиз 1.1.0 публикуется по шагам из `PUBLISH.md`
+  (явный `git add` исходников/скриптов/доков/`dist`, commit, проверки, push).
+  **Не запускать** (делает коммит и push).
+- Переход пользователей со старого имени — через мост: старый фид
+  `Kpa6ov/cheatclient` всегда отдаёт `cheatclient 1.0.99`, который обновляется до
+  Vantuz 1.1.0 из нового фида `Kpa6ov/vantuz`. Если автообновление не сработало —
+  вручную скачать `vantuz-1.1.0.jar`, сверить SHA-256, убрать старый JAR из
+  `mods`, положить новый. Детали — `UPDATER-RECOVERY.md`.
 
-## 3. Что добавлено
+## 5. GUI-приёмка: что не сделано и как продолжить
 
-### 3.1 Чат (новый пакет)
+В этой задаче **in-game приёмка не выполнялась**: готового изолированного
+headless-стенда под актуальные экраны и новый пакет нет (`build/combat-review98/duel-qa`
+сделан под старый пакет и более ранний набор экранов; его `VisualProbe` к тому же
+намеренно падает при наличии `StatisticsCenterScreen`). Запускать обычный
+`runClient` на рабочем `run/` нельзя без нужды: он выполнит миграцию реального
+`run/config`, а оконный клиент перехватил бы фокус пользователя.
 
-- **ChatFilter** — `Filters` (StringListSetting), `Regex`, `Case Sensitive`, `Action` (Hide/Censor). Патчит входящий чат в `ChatHudMixin`. Проверено: Hide/Censor, regex, case-sensitive.
-- **ChatTimestamp** — `Seconds`, `Brackets`, `Color`. Добавляет время к строкам чата. Проверено. Двойной таймстамп — это ChatTools, не баг.
-- **AntiSpam** — `Window` (сек). Скрывает одинаковые строки внутри окна. Проверено: дубль подавляется, после 6 с при окне 5 с снова показывается.
-- **ChatPrefix** — `Prefix`, `Suffix` (TextSetting). Патчит `ClientPlayNetworkHandler.sendChatMessage(String)`; строки, начинающиеся с `/`, не трогает; итог обрезается до 256 символов. Проверено на сервере: `<Kpa6ov> [Test] hello o/`, `/list` без префикса, 250+10 → ровно 256 (хвост `abcdef`).
-- **DeathCoords** — `Clipboard`, `Dimension`. При смерти пишет `[DeathCoords] x, y, z • overworld [copy]`; `[copy]` — кликабельное копирование; `Clipboard` копирует автоматически; `Dimension` добавляет измерение. Работает с AutoRespawn. Проверено полный и минимальный вариант, буфер, отсутствие измерения.
+Мокап и эталон в `design\mockup.html` / `.playwright-mcp\` обновляет параллельный
+агент; в этой задаче они не трогались. Для следующего шага:
 
-Файлы:
-- `src/main/java/com/he/cheatclient/module/extras/ChatFilter.java`
-- `.../extras/ChatTimestamp.java`
-- `.../extras/AntiSpam.java`
-- `.../extras/ChatPrefix.java`
-- `.../extras/DeathCoords.java`
-- `src/main/java/com/he/cheatclient/mixin/ClientPlayNetworkHandlerMixin.java`
-- `src/main/java/com/he/cheatclient/mixin/ChatHudMixin.java`
+1. Дождаться обновления мокапа (бренд «Vantuz») и свежего эталонного рендера.
+2. Поднять отдельный экземпляр в изолированном каталоге игры: скопировать нужный
+   профиль/`run` в `build\rename-vantuz\run-isolated`, положить туда
+   `build\libs\vantuz-1.1.0.jar` (и при необходимости Fabric API), запустить
+   именно этот экземпляр, не закрывая и не переключая Minecraft пользователя
+   (PID 27252). Альтернатива — адаптировать `duel-qa\src\visualprobe` под
+   `com.he.vantuz` и текущие экраны и запускать через его `launch.py`
+   (off-screen, `HiddenWindow`, без ввода в окно пользователя).
+3. На изолированном клиенте проверить: загрузку без ошибок миксинов, перенос
+   legacy-состояния при первом запуске (сравнить `config/cheatclient*` и
+   `config/vantuz*`, `screenshots/.cheatclient-gallery-v1*` и
+   `screenshots/.vantuz-gallery-v1*`, `Room` в мигрированных конфиге/профилях),
+   затем RightShift → ClickGUI, экраны CrosshairEditor,
+   Gallery, StatisticsCenter; снять F2-скриншоты и сравнить через
+   `C:\Users\wwwKp\.config\opencode\skills\cheatclient-ui\scripts\compare.py`.
+4. Проверить окна 1264×681@2, 1920×1080@2, 980×600@1; приложить side-by-side
+   980×600 (макет | игра | diff). Без этого GUI-приёмка по `AGENTS.md` не закрыта.
 
-### 3.2 Инвентарь / выживание (ранний пакет, в рантайме не тестировался)
+## 6. Ограничения и правила
 
-- **AutoTotem** — `Mode` (Health/Always), `Health` (10), `Delay` (120 ms). Перекладывает тотем в оффхенд через `SWAP` (button 40).
-- **AutoArmor** — `Delay` (250 ms). Надевает лучшую броню из инвентаря по ARMOR/TOUGHNESS/KNOCKBACK; по одной части за тик.
-- **AutoLog** — `Health` (6), `Players` (false), `Radius` (24), `Ignore Friends` (true), `Require No Totem` (true). В singleplayer не работает; на сервере делает `disconnect("AutoLog: low health")`; подавляет следующий AutoReconnect.
-- **NoSlow** — `Mode` (Consumables/All). Redirect `ClientPlayerEntity.getActiveItemSpeedMultiplier()`; в `Consumables` — еда/зелья, в `All` — ещё щит/лук.
-- **MiddleClickPearl** — `Delay` (300 ms). Средний клик бросает перл из оффхенда или хотбара; слот восстанавливается через 2 тика.
-
-Файлы: `.../module/extras/AutoTotem.java`, `AutoArmor.java`, `AutoLog.java`, `NoSlow.java`, `MiddleClickPearl.java`; миксины `ClientPlayerEntityMixin.java`, `ClientPlayerEntityInvoker.java`, `MouseMixin.java`.
-
-### 3.3 HUD / визуал (ранний пакет, в рантайме не тестировался)
-
-- **TargetHUD** — `Health`, `Distance`, `Color`. Панель под прицелом: цель KillAura, иначе entity под crosshair; имя, HP, дистанция, полоска.
-- **Nametags** — `Range` (64), `Health`, `Distance`, `Hide Vanilla`, `Color`. Свои плашки над игроками; друзья подсвечиваются; только `AbstractClientPlayerEntity`, зомби не подходят.
-- **HitMarker** — `Duration` (180 ms), `Color`. Крестик в центре при ударе; красный при летальном ударе.
-- **NoHurtCam** — без настроек. Отменяет `GameRenderer.tiltViewWhenHurt`.
-
-Файлы: `.../module/extras/TargetHUD.java`, `Nametags.java`, `HitMarker.java`, `NoHurtCam.java`; рендер в `gui/HudRenderer.java`; миксины `GameRendererMixin.java`, `PlayerEntityRendererMixin.java`, `ClientPlayerInteractionManagerMixin.java`.
-
-### 3.4 Сеть / движение (ранний пакет, в рантайме не тестировался)
-
-- **AutoReconnect** — `Delay` (3 с), `Attempts` (3; 0 = бесконечно). Запоминает только **не-local** сервер (`!current.isLocal() && !current.isRealm()`); на `localhost` не сработает. Подавляется AutoLog.
-- **InventoryMove** — без настроек. WASD/space/shift работают при открытом `HandledScreen`; не двигает, если фокус в `TextFieldWidget`. Реализовано в `KeyboardMixin`.
-
-Файлы: `.../module/extras/AutoReconnect.java`, `InventoryMove.java`; `mixin/KeyboardMixin.java`.
-
-### 3.5 GUI
-
-- **TextInputScreen** (`gui/TextInputScreen.java`) — общий редактор TextSetting. Enter — сохранить, Esc — отмена, пустое значение допустимо, максимум 256.
-- **SettingRow** (`gui/SettingRow.java`) — клик по TextSetting открывает редактор; TextSetting/UUID-строки подсвечиваются при наведении.
-- **ClickGUI** сохраняет последнюю категорию в `config.gui.category`; сейчас там `EXTRAS`.
-- Русские подсказки — `util/Lang.java`; имена модулей/настроек остаются английскими для конфига.
-
-Регистрация модулей: `module/ModuleManager.java`, конец `init()` (ChatFilter/ChatTimestamp/AntiSpam/ChatPrefix/DeathCoords + ранний пакет). Всего 51 модуль.
-
-## 4. Исправленные баги
-
-### 4.1 DeathCoords: краш «RenderSystem called from wrong thread»
-
-Симптом: при смерти `Internal Exception: java.lang.IllegalStateException: RenderSystem called from wrong thread`.  
-Причина: `onDeathMessage` вызывался из packet-handler потока и сразу трогал чат.  
-Решение: в `DeathCoords` packet-handler только сохраняет `pendingCoords`/`pendingDimension`/`reported` (поля `volatile`), а `flush()` (чат + клипборд) вызывается в `onTick()` на render thread. Проверено.
-
-### 4.2 Крутилка громкости включала все модули
-
-Симптом: при вращении регулятора громкости включались/переключались все функции.  
-Причина: медиа-клавиши GLFW отдаёт как `GLFW_KEY_UNKNOWN = -1`; у всех модулей пустой бинд тоже `-1`; проверка `module.bind.get() == key` совпадала для всех.  
-Решение:
-- `ModuleManager.onKey`: ранний выход `if (action != GLFW.GLFW_PRESS || key <= 0) return;`
-- цикл биндов: `if (module.bind.isBound() && module.bind.get() == key)`
-- `Multiacc` `menuKey`/`chatKey` тоже проверяются через `isBound()`
-- `KeybindSetting.isBound()` теперь `value > 0` (а не `!= -1`), т.е. `-1` и `0` — «не забинжено».
-
-Сборка/запуск проверены (51 модуль). **Сам факт вращения крутилки после фикса в рантайме не подтверждён** — это стоит сделать первым делом.
-
-### 4.3 ChatPrefix
-
-- Команды не затрагиваются, потому что патчится `sendChatMessage`, а не `sendChatCommand`.
-- 256-символьный лимит проверен.
-- Пустые prefix/suffix не меняют сообщение.
-
-## 5. Что реально протестировано
-
-На локальном Paper 1.21.11 (offline, flat, peaceful, порт 25566):
-
-- ChatFilter Hide: `secret ABC` скрыт; Censor: `***`.
-- ChatFilter Regex + Case Sensitive: `secret ABC` → `***`; `SECRET ABC` не тронут; `secret ABC 123` → `*** 123`.
-- AntiSpam: дубль подавлен; через 6 с при окне 5 с снова виден.
-- ChatTimestamp: время рисуется.
-- DeathCoords: `-1, -60, -5 • overworld [copy]`; клипборд; минимальный вариант `2, -60, 9 [copy]`; AutoRespawn; краш не повторяется.
-- ChatPrefix: серверный лог `<Kpa6ov> [Test] hello o/`; `/list` — команда; 250+2 = 252, 250+10 = 256 (хвост `abcdef`).
-- TextInputScreen: Prefix/Suffix введены и сохранены в `cheatclient.json`.
-- Чистый запуск: `cheatclient loaded with 51 modules`, без ошибок миксинов.
-
-## 6. Текущее состояние (2026-11-28, ~17:22 MSK)
-
-- Игра **не запущена** (`javaw` нет).
-- Тестовый сервер **запущен отдельным процессом** (не зависит от shell-сессии): PID 18644, порты 25566/25575, fresh flat world, RCON password `cc-test`, `Kpa6ov` — op. Логи: `server.out.log` / `server.err.log` в папке сервера.
-- `latest.log` от прошлой сессии: 2026-11-28 01:17; в ней игрок был на сервере, чат шёл, ошибок подключения не было.
-- Конфиг `cheatclient.json`: **51 модуль**, enabled: `Criticals, HUD, PlayerESP, Tracers, Fullbright, Multiacc, Profiles`; GUI category `EXTRAS`. Новые модули выключены.
-- Бэкап старого конфига: `...\config\cheatclient.json.test-backup-20261126-104232` (49 модулей, до фич). Не восстанавливать без необходимости.
-- Установленный jar: 849 225 байт, SHA-256 `79BF52774D7224403495CC5C0DB072A6EAFB19DF3290999B584BD305EAFDCEA0`.
-- Оригинальный `C:\Users\wwwKp\server` не запущен; порт 25565 закрыт. Тестовый сервер — отдельная копия, его мир свежий (старый тестовый мир удалён при уборке).
-
-## 7. Что не тестировалось / риски
-
-- 11 ранних модулей (`AutoTotem`, `AutoArmor`, `AutoLog`, `NoSlow`, `MiddleClickPearl`, `TargetHUD`, `Nametags`, `NoHurtCam`, `HitMarker`, `AutoReconnect`, `InventoryMove`) — только сборка, без рантайм-теста.
-- Крутилка громкости после фикса — нужен реальный тест.
-- `AutoReconnect` не работает на `localhost` по коду (`isLocal()`); тестировать на public/LAN IP.
-- `AutoLog` не работает в singleplayer; `Require No Totem` по умолчанию `true` — если есть тотем, лога не будет.
-- `Nametags` требует второго игрока; `TargetHUD` можно проверить на зомби.
-- `HitMarker` «красный на kill» зависит от локального предсказания здоровья; на некоторых серверах может не совпасть.
-- ChatTools добавляет свой timestamp: двойное время — это `general.Timestamp.Enabled` в `config/chat_tools.json`, не наш баг.
-- В `latest.log` были ошибки Cosmetica 403/timeout; это HTTP-сервис Cosmetica, не сеть игры. Windows-прокси включён: `127.0.0.1:10808` (INCY), прокси слушает. Если приложение использует системный прокси и он сломан — будут такие ошибки.
-- Публичные серверы из `servers.dat` все отвечали по TCP 25565; локальные 25565/25566 были закрыты, пока тестовый сервер не подняли.
-
-## 8. Чек-лист для следующего агента / пользователя
-
-1. Запустить игру, покрутить громкость — ни один модуль не должен переключиться.
-2. Проверить `Extras` → ChatPrefix: Prefix `[Test] `, Suffix ` o/`, сообщение и `/list`.
-3. DeathCoords: `/kill`, клик `[copy]`, Clipboard/Dimension off, AutoRespawn.
-4. Ранний пакет:
-   - AutoTotem: `Mode=Always`, пустой оффхенд, тотем в инвентаре.
-   - AutoArmor: броня в инвентаре, надеть лучшую.
-   - NoSlow: еда/зелье/щит на ходу.
-   - MiddleClickPearl: перл в хотбаре/оффхенде, средний клик.
-   - TargetHUD: зомби/игрок под прицелом.
-   - Nametags: второй игрок, Hide Vanilla, range, friend color.
-   - HitMarker: удар/убийство зомби.
-   - NoHurtCam: получить урон.
-   - AutoLog: на сервере, Health 19.5, Players off, Require No Totem off, 1 урон.
-   - AutoReconnect: на не-local сервере, `/kick`, Delay/Attempts.
-   - InventoryMove: открыть сундук, WASD/space/shift; поиск не должен двигать.
-5. Проверить, что ClickGUI открывается на последней категории (`EXTRAS`).
-6. Если что-то падает — `latest.log` + точный модуль/действие.
-
-## 9. Git
-
-- Репозиторий: `C:\Users\wwwKp\Documents\Проект по умолчанию\cheatclient` (есть `.git`).
-- Один коммит: `5a28134 Initial import: cheatclient 1.0.0`.
-- Все наработки **не закоммичены**: 32 modified + новые файлы (`module/extras/*`, `TextInputScreen.java`, `StringListScreen.java`, `Profiles.java`, `MouseMixin.java`, `PlayerEntityRendererMixin.java`, `ClientPlayerEntityMixin.java`, `ClientPlayerEntityInvoker.java`, `ChatInputSuggestorMixin.java`, `CheatCommandCompletions.java`).
-- Если DSH на другой машине — копировать всю папку проекта (или сделать коммит и перенести репозиторий). Один `HANDOFF.md` без исходников бесполезен.
-
-## 10. Полезные команды
-
-```powershell
-# сборка
-cd "C:\Users\wwwKp\Documents\Проект по умолчанию\cheatclient"
-.\gradlew.bat build --console=plain
-
-# статус тестового сервера
-Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 25566,25575 }
-
-# RCON
-python "C:\Users\wwwKp\AppData\Local\Temp\opencode\cc-rcon.py" "list" "op Kpa6ov" "difficulty peaceful"
-
-# остановить тестовый сервер
-python "C:\Users\wwwKp\AppData\Local\Temp\opencode\cc-rcon.py" "stop"
-```
-
-## 11. Ограничения проекта
-
-- Клиентский Fabric-мод, серверная установка не нужна.
-- Не копировать Catlean 1:1 — у него All Rights Reserved; брать только идеи/поведение.
-- KillAura должен оставаться camera-neutral; AimAssist — единственный модуль, который целится.
-- Новые функции — в `Extras`; существующую вёрстку ClickGUI не ломать.
-- Имена модулей/настроек — английские (ключи конфига), подсказки — русские в `Lang.java`.
+- Не коммитить, не пушить, не публиковать, не запускать `install.ps1`/`publish.ps1`.
+- Не закрывать/не трогать запущенные Minecraft и Modrinth App; не запускать
+  `tools/gui-drive.ps1`; не перехватывать игровые окна пользователя.
+- `design/mockup.html` и `.playwright-mcp` — зона параллельного агента.
+- `DEVLOG.md`, `DOTS_TASK.md`, `DOTS_REPORT.md`, `REVIEW.md` — исторические, их
+  старые записи не переписываются (в `DEVLOG.md` только добавлена запись о ренейме).
+- `PROJECT_STATE.md` — регламент и история; актуальная отметка о ренейме вверху.
+- Исходная папка рабочей копии на диске сохраняет прежнее имя. Модель GitHub:
+  старый `Kpa6ov/cheatclient` **навсегда** остаётся фидом моста `cheatclient 1.0.99`
+  (не переименовывать и не удалять), новый `Kpa6ov/vantuz` — отдельный фид для
+  Vantuz 1.1.0 и следующих версий. `origin` в рабочем дереве сейчас указывает на
+  legacy `Kpa6ov/cheatclient` — перед публикацией его нужно переключить на
+  `Kpa6ov/vantuz` (порядок и проверки — `build\bridge-cheatclient-1.0.99\PUBLISH.md`,
+  шаг 2). В этой задаче коммит/push не делались.

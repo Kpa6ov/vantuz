@@ -1,17 +1,18 @@
 {
   "schemaVersion": 1,
-  "id": "cheatclient",
+  "id": "vantuz",
   "version": "${version}",
-  "name": "CheatClient",
+  "name": "Vantuz",
+  "icon": "assets/vantuz/icon.png",
   "description": "Client-side utility mod.",
   "authors": ["He"],
   "environment": "client",
   "entrypoints": {
-    "client": ["com.he.cheatclient.CheatClient"]
+    "client": ["com.he.vantuz.VantuzClient"]
   },
   "mixins": [
-    { "config": "cheatclient.mixins.json", "environment": "client" },
-    { "config": "cheatclient.xaero.mixins.json", "environment": "client" }
+    { "config": "vantuz.mixins.json", "environment": "client" },
+    { "config": "vantuz.xaero.mixins.json", "environment": "client" }
   ],
   "depends": {
     "fabricloader": ">=0.16.0",
