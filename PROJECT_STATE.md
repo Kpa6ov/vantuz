@@ -13,11 +13,12 @@
 > оставлен как история.
 >
 > Публикация: `Kpa6ov/cheatclient` навсегда остаётся фидом моста `1.0.99` (не
-> переименовывать/не удалять), Vantuz публикуется в новый `Kpa6ov/vantuz`. В
-> рабочем дереве `origin` пока указывает на legacy `cheatclient`: перед push его
-> нужно переключить на `Kpa6ov/vantuz` (см. `build\bridge-cheatclient-1.0.99\PUBLISH.md`,
-> шаг 2). `publish.ps1` откажется пушить в `cheatclient` и работать с
-> незакоммиченными `src`/`build.gradle`/`settings.gradle`.
+> переименовывать/не удалять), Vantuz публикуется в новый `Kpa6ov/vantuz`.
+> 19.12.2026 мост `cheatclient 1.0.99` опубликован коммитом `430957d` в
+> `Kpa6ov/cheatclient`, Vantuz 1.1.0 — коммитом `de0e7ef` в `Kpa6ov/vantuz`;
+> `origin` рабочего дерева переключён на `Kpa6ov/vantuz`. `publish.ps1` откажется
+> пушить в `cheatclient` и работать с незакоммиченными `src`/`build.gradle`/
+> `settings.gradle`.
 
 Снимок на 14.12.2026. Корень проекта — папка с этим файлом.
 Ветка main, HEAD 87b6a59, версия мода 1.0.91, Minecraft 1.21.11, Yarn 1.21.11+build.6.

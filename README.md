@@ -67,9 +67,9 @@ the new feed by the updater. If automatic installation fails, install
 
 For maintainers: `Kpa6ov/cheatclient` stays forever as the bridge feed
 (`cheatclient 1.0.99`); never rename, delete or publish Vantuz there. Vantuz
-releases go to the separate `Kpa6ov/vantuz` repository. Switch the working copy's
-`origin` to `Kpa6ov/vantuz` before publishing; `publish.ps1` refuses a legacy
-origin and refuses to publish with uncommitted sources.
+releases go to the separate `Kpa6ov/vantuz` repository. The working copy's
+`origin` points to `Kpa6ov/vantuz`; `publish.ps1` refuses a legacy origin and
+refuses to publish with uncommitted sources.
 
 `-cfg` commands are handled locally and never reach the server:
 
