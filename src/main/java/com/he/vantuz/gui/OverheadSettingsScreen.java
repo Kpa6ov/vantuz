@@ -73,6 +73,9 @@ public final class OverheadSettingsScreen extends Screen {
         esp.itemHudScale.set(100d);
         tags.ping.set(true);
         tags.prefix.set(true);
+        tags.nameplateMode.set("Компакт");
+        tags.serverSuffix.set(false);
+        tags.nameplateScale.set(100d);
         tags.plateOpacity.set(82d);
     }
 
@@ -93,6 +96,11 @@ public final class OverheadSettingsScreen extends Screen {
     @Override public void close() { client.setScreen(parent); }
     @Override public boolean shouldPause() { return false; }
 
+    // The glass samples the world itself. Keep vanilla's menu panorama and deferred subtitles,
+    // but do not blur all of the world or cover it with a second menu texture.
+    @Override protected void applyBlur(DrawContext ctx) {}
+    @Override protected void renderDarkening(DrawContext ctx) {}
+
     @Override public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         mx = mouseX;
         my = mouseY;
@@ -111,10 +119,11 @@ public final class OverheadSettingsScreen extends Screen {
         try {
             Box p = ui.panel;
             ctx.fill(0, 0, width, height, Theme.alpha(0, Math.round(115 * show)));
-            Theme.panel(ctx, p.x(), p.y(), p.w(), p.h(), ui.g.radius(Theme.RADIUS), Theme.BACKGROUND);
+            LiquidSurface.drawWindow(ctx, p.x(), p.y(), p.w(), p.h(), ui.g.radius(LiquidAppearance.snapshot().radius()),
+                    mouseX, mouseY, ui.g.u, Theme.opacity);
             text(ctx, UiFont.TITLE_BOLD, getTitle().getString(), ui.box(16, 0, 232, 46), Theme.TEXT);
-            int separator = p.y() + ui.g.titleH;
-            ctx.fill(p.x() + 1, separator, p.right() - 1, separator + 1, Theme.BORDER);
+            int separator = ui.headerBottom();
+            ctx.fill(p.x() + 1, separator, p.right() - 1, separator + 1, LiquidControls.LINE);
             button(ctx, "done", ui.done, "Готово", true);
             drawControls(ctx);
             drawFilters(ctx);
@@ -125,7 +134,9 @@ public final class OverheadSettingsScreen extends Screen {
 
     private void drawControls(DrawContext ctx) {
         Box stage = ui.scene;
-        Theme.rounded(ctx, stage.x(), stage.y(), stage.w(), stage.h(), ui.g.radius(8), Theme.SURFACE_ALT);
+        // An inset on the outer sheet, not a second capture beneath the nameplate preview.
+        Theme.rounded(ctx, stage.x(), stage.y(), stage.w(), stage.h(), ui.g.radius(8), 0x40071022);
+        Theme.hairline(ctx, stage.x(), stage.y(), stage.w(), stage.h(), ui.g.radius(8), 1, LiquidControls.LINE);
         text(ctx, UiFont.SMALL_BOLD, "Предпросмотр", ui.box(28, 60, 106, 20), Theme.ACCENT);
         text(ctx, UiFont.SMALL, "В примере до 4 строк на предмет", ui.box(146, 60, 202, 20), Theme.TEXT_DIM);
         preview.draw(ctx, textRenderer, stage, ui.g, esp, tags);
@@ -134,14 +145,17 @@ public final class OverheadSettingsScreen extends Screen {
         check(ctx, ui.high, "Уровни выше ванильных", preview.high);
         check(ctx, ui.names, "Плашка в примере", preview.names);
 
-        text(ctx, UiFont.NAME_BOLD, "Оформление", ui.box(16, 262, 184, 24), Theme.TEXT);
+        text(ctx, UiFont.NAME_BOLD, "Оформление", ui.box(16, 262, 88, 24), Theme.TEXT);
+        button(ctx, "tagMode", ui.mode, tags.nameplateMode.get(), false);
         button(ctx, "style", ui.style, "Сбросить оформление", false);
         check(ctx, ui.armor, "Броня", esp.itemArmor.get());
         check(ctx, ui.offhand, "Вторая рука", esp.itemOffhand.get());
         check(ctx, ui.enchants, "Зачарования", esp.itemEnchantments.get());
         check(ctx, ui.ping, "Пинг", tags.ping.get());
         check(ctx, ui.prefix, "Префикс", tags.prefix.get());
-        slider(ctx, ui.scale, "Масштаб HUD", esp.itemHudScale);
+        if (tags.serverSuffix.visible()) check(ctx, ui.suffix, "Суффикс", tags.serverSuffix.get());
+        slider(ctx, ui.scale, "Масштаб предметов", esp.itemHudScale);
+        slider(ctx, ui.plateScale, "Масштаб плашки", tags.nameplateScale);
         slider(ctx, ui.opacity, "Непрозрачность плашки", tags.plateOpacity);
     }
 
@@ -164,7 +178,7 @@ public final class OverheadSettingsScreen extends Screen {
                 String id = options.get(i);
                 boolean on = selected.contains(id);
                 if (i == hovered)
-                    Theme.rounded(ctx, row.x(), row.y(), row.w(), row.h(), ui.g.radius(5), Theme.SURFACE_ALT);
+                    Theme.rounded(ctx, row.x(), row.y(), row.w(), row.h(), ui.g.radius(5), 0x15FFFFFF);
                 int start = row.x() + ui.g.dp(6);
                 checkbox(ctx, start, row.cy(), on ? 1f : 0f);
                 int codeW = ui.g.dp(62);
@@ -204,11 +218,10 @@ public final class OverheadSettingsScreen extends Screen {
     private void button(DrawContext ctx, String id, Box b, String label, boolean on) {
         float hot = transition("hover" + id, b.contains(mx, my), 120);
         float selected = transition(id, on, 150);
-        int color = Theme.mix(Theme.SURFACE, Theme.ACCENT, selected * .14f + hot * .07f);
+        int color = Theme.mix(Theme.mix(0x12FFFFFF, 0x23FFFFFF, hot), Theme.alpha(Theme.ACCENT, 36), selected);
         Theme.rounded(ctx, b.x(), b.y(), b.w(), b.h(), ui.g.radius(6), color);
-        if (hot > 0 || selected > 0)
-            Theme.border(ctx, b.x(), b.y(), b.w(), b.h(), ui.g.radius(6),
-                    Theme.alpha(Theme.ACCENT, Math.round(160 * Math.max(hot * .5f, selected))));
+        Theme.hairline(ctx, b.x(), b.y(), b.w(), b.h(), ui.g.radius(6), 1,
+                Theme.mix(LiquidControls.LINE, Theme.alpha(Theme.ACCENT, 160), Math.max(hot * .5f, selected)));
         UiFont font = UiFont.BODY;
         font.drawCenteredY(ctx, textRenderer, font.trim(textRenderer, label, b.w() - ui.g.dp(8)), b.cx(), b.cy(),
                 Theme.mix(Theme.TEXT, Theme.ACCENT, selected));
@@ -262,13 +275,15 @@ public final class OverheadSettingsScreen extends Screen {
         else if (ui.enchants.contains(x, y)) esp.itemEnchantments.toggle();
         else if (ui.ping.contains(x, y)) tags.ping.toggle();
         else if (ui.prefix.contains(x, y)) tags.prefix.toggle();
+        else if (ui.mode.contains(x, y)) tags.nameplateMode.cycle();
+        else if (tags.serverSuffix.visible() && ui.suffix.contains(x, y)) tags.serverSuffix.toggle();
         else if (ui.style.contains(x, y)) resetStyle();
         else if (ui.clear.contains(x, y)) filter().set(List.of());
         else if (ui.defaults.contains(x, y)) {
             filter().set(ItemPanel.defaults(category));
             target = scroll = 0;
-        } else if (ui.scale.contains(x, y) || ui.opacity.contains(x, y)) {
-            dragging = ui.scale.contains(x, y) ? esp.itemHudScale : tags.plateOpacity;
+        } else if (ui.scale.contains(x, y) || ui.plateScale.contains(x, y) || ui.opacity.contains(x, y)) {
+            dragging = ui.scale.contains(x, y) ? esp.itemHudScale : ui.plateScale.contains(x, y) ? tags.nameplateScale : tags.plateOpacity;
             drag(x);
         } else {
             int hit = ui.hit(options.size(), Math.round(scroll), x, y);
@@ -281,7 +296,7 @@ public final class OverheadSettingsScreen extends Screen {
     }
 
     private void drag(double x) {
-        OverheadEditorLayout.drag(dragging, dragging == esp.itemHudScale ? ui.scale : ui.opacity, x);
+        OverheadEditorLayout.drag(dragging, dragging == esp.itemHudScale ? ui.scale : dragging == tags.nameplateScale ? ui.plateScale : ui.opacity, x);
         changed = System.nanoTime();
     }
 

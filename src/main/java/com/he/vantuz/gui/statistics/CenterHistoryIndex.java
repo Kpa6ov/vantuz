@@ -29,7 +29,7 @@ final class CenterHistoryIndex {
             return new Key(id.strip().toLowerCase(Locale.ROOT), "", "");
         String name = normalize(opponent.name());
         if (!name.isEmpty()) return new Key("", fight.server(), name);
-        return new Key("", fight.server(), "\u0000" + fight.id() + ":" + position);
+        return new Key("", fight.server(), "\u0000" + fight.ownerId() + ":" + fight.id() + ":" + position);
     }
 
     static String normalize(String s) { return s.strip().toLowerCase(Locale.ROOT); }
@@ -99,7 +99,10 @@ final class CenterHistoryIndex {
     private static final Comparator<Rival> WINS = Comparator.comparingInt((Rival r) -> r.wins).reversed();
     final Filter battles = new Filter(), people = new Filter();
     private final Map<Key, Rival> opponents = new LinkedHashMap<>();
-    private final Map<String, Fight> byId = new HashMap<>();
+    record FightKey(String owner, String server, String id) {
+        static FightKey of(Fight fight) { return new FightKey(fight.ownerId(), fight.server(), fight.id()); }
+    }
+    private final Map<FightKey, Fight> byId = new HashMap<>();
     private List<Fight> matches = List.of();
     private List<Rival> rivals = List.of();
     private View view;
@@ -129,7 +132,7 @@ final class CenterHistoryIndex {
         Map<String, Integer> names = new HashMap<>();
         // CenterData.select guarantees newest first. This also chooses the current alias for a UUID.
         for (Fight fight : view.fights()) {
-            byId.put(fight.id(), fight);
+            byId.put(FightKey.of(fight), fight);
             for (int i = 0; i < fight.opponents().size(); i++) {
                 Opponent opponent = fight.opponents().get(i);
                 Key key = key(fight, i);
@@ -146,7 +149,7 @@ final class CenterHistoryIndex {
         return scopeChanged;
     }
 
-    Fight fight(String id) { return byId.get(id); }
+    Fight fight(FightKey key) { return byId.get(key); }
     Rival rival(Key key) { return opponents.get(key); }
 
     List<Fight> matches() {

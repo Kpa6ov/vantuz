@@ -2,9 +2,11 @@ package com.he.vantuz.module.combat;
 
 import com.he.vantuz.module.Category;
 import com.he.vantuz.module.Module;
+import com.he.vantuz.mixin.MinecraftClientAccessor;
 import com.he.vantuz.setting.BoolSetting;
 import com.he.vantuz.setting.NumberSetting;
 import com.he.vantuz.setting.SpearItemsSetting;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.player.PlayerInventory;
@@ -73,11 +75,18 @@ public class SpearSwap extends Module {
     }
 
     @Override public void onTickStart() {
-        if (world == null) return;
-        if (!ready() || !sameHand()) {
+        if (world != null && (!ready() || !sameHand())) cancel();
+        if (holdActive()) {
+            int back = restoreSlot;
             cancel();
+            var inv = mc.player.getInventory();
+            if (back >= 0 && restore.get() && inv.getSelectedSlot() != back) inv.setSelectedSlot(back);
+            // Own the press edge too, so vanilla cannot land a second doAttack in this tick.
+            while (mc.options.attackKey.wasPressed()) { }
+            holdAttack();
             return;
         }
+        if (world == null) return;
         if (restoreSlot >= 0) {
             if (--restoreTicks == 0) {
                 int slot = restoreSlot;
@@ -89,6 +98,59 @@ public class SpearSwap extends Module {
             cancel();
             perform();
         }
+    }
+
+    /** LMB is held with a configured trigger item (possibly already swapped to the spear by a click). */
+    private boolean holdActive() {
+        if (!isEnabled() || !ready() || mc.options == null || !mc.options.attackKey.isPressed()
+                || !mc.isWindowFocused() || item.get().isEmpty() || mc.player.isUsingItem()) return false;
+        if (!airSwing.get() && !(mc.crosshairTarget instanceof EntityHitResult)) return false;
+        // Nothing to swap to: stay out of vanilla's way instead of eating the click and the mining.
+        if (findSpear(mc.player.getInventory()) < 0) return false;
+        if (matchesTrigger(mc.player.getMainHandStack())) return true;
+        // A click with Delay/Restore After left the spear selected. While LMB is held, return to the
+        // remembered trigger slot at once instead of waiting those ticks out.
+        return restoreSlot >= 0 && restoreSlot < 9
+                && matchesTrigger(mc.player.getInventory().getStack(restoreSlot));
+    }
+
+    /** True while the held attack belongs to SpearSwap, so vanilla must neither click nor mine. */
+    public static boolean ownsHold(MinecraftClient client) {
+        SpearSwap module = INSTANCE;
+        return module != null && module.mc == client && module.holdActive();
+    }
+
+    /** One held tick: swap to the spear, let vanilla doAttack decide, put the slot back at once. */
+    private void holdAttack() {
+        var inv = mc.player.getInventory();
+        if (!matchesTrigger(mc.player.getMainHandStack())) return;
+        // Same cheap gates vanilla doAttack starts with, to avoid useless swaps and click records.
+        if (mc.attackCooldown > 0 || mc.crosshairTarget == null || mc.player.isRiding() || mc.player.isUsingItem()) return;
+        int spear = findSpear(inv);
+        if (spear < 0) {
+            log("skip: no matching item or spear");
+            return;
+        }
+        ItemStack spearStack = inv.getStack(spear);
+        if (!spearStack.isItemEnabled(mc.world.getEnabledFeatures())
+                || mc.player.isBelowMinimumAttackCharge(spearStack, 0)) return;
+        int original = inv.getSelectedSlot();
+        inv.setSelectedSlot(spear);
+        try {
+            boolean attacked = ((MinecraftClientAccessor) mc).vantuz$doAttack();
+            if (diagnostics.get()) log("hold attack slot=" + spear + " result=" + attacked);
+        } finally {
+            // Restore Slot keeps its meaning: off means the module leaves the spear selected.
+            if (restore.get() && inv.getSelectedSlot() != original) inv.setSelectedSlot(original);
+        }
+    }
+
+    private static int findSpear(PlayerInventory inv) {
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = inv.getStack(slot);
+            if (!stack.isEmpty() && stack.isIn(ItemTags.SPEARS)) return slot;
+        }
+        return -1;
     }
 
     public static void onClick() {

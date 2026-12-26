@@ -49,6 +49,11 @@ public final class CenterUi {
     public void box(int x,int y,int w,int h,int r,int color) {
         if(w>0 && h>0) Theme.rounded(ctx,x(x),y(y),x(x+w)-x(x),y(y+h)-y(y),Math.round(Math.min(r, Theme.preset==Theme.Preset.MONO?2:r)*scale),color);
     }
+    /** Crop a single popup from the shared scene using the same rounding as text and hits. */
+    public void glass(int x,int y,int w,int h,int radius) {
+        com.he.vantuz.gui.LiquidSurface.drawCompact(ctx,x(x),y(y),x(x+w)-x(x),y(y+h)-y(y),
+                Math.round(radius*scale),1f);
+    }
     public void panel(int x,int y,int w,int h,int radius,int fill,int outline) {
         box(x,y,w,h,radius,fill);
         int gui=MinecraftClient.getInstance().getWindow().getScaleFactor();

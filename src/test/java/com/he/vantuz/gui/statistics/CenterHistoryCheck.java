@@ -98,7 +98,7 @@ public final class CenterHistoryCheck {
         idx.people.sort(2);
         for (int i = 1; i < idx.rivals().size(); i++)
             test(normalize(idx.rivals().get(i-1).name).compareTo(normalize(idx.rivals().get(i).name)) <= 0, "name order");
-        test(idx.update(view("X", all, "B")) && idx.matches().size() == 3 && idx.fight(team.id()) == null, "shared server");
+        test(idx.update(view("X", all, "B")) && idx.matches().size() == 3 && idx.fight(CenterHistoryIndex.FightKey.of(team)) == null, "shared server");
         test(idx.battles.query().isEmpty() && idx.people.sort() == 0, "fresh filters");
     }
 
@@ -129,7 +129,7 @@ public final class CenterHistoryCheck {
         test(idx.rivals().size() == 3 && idx.people.page() == 0, "retention clamps page");
         idx.people.query("Nick");
         test(idx.update(view("Y", List.of(), "")) && idx.people.query().isEmpty() && idx.matches().isEmpty()
-                && idx.rivals().isEmpty() && idx.fight(rows.getFirst().id()) == null, "no cross-account history");
+                && idx.rivals().isEmpty() && idx.fight(CenterHistoryIndex.FightKey.of(rows.getFirst())) == null, "no cross-account history");
     }
 
     private static void detail() {
@@ -162,7 +162,26 @@ public final class CenterHistoryCheck {
         test(!controller.hasModal(), "close stale modal on account change");
     }
 
+    private static void ownership() {
+        var a = new Snapshot(A, "Primary", true, 1, List.of("Local"), List.of(fight(1,"Local",100,WIN)),
+                List.of(), Map.of(), null);
+        var b = new Snapshot(B, "", true, 1, List.of("Local"), List.of(fight(1,"Local",200,LOSS)),
+                List.of(), Map.of(), null);
+        var merged = CenterData.aggregate(List.of(b), a, 2, true);
+        var view = CenterData.select(merged, 0, "", NOW, ZONE);
+        test(view.fights().size()==2 && view.partial(), "two owners + incomplete source");
+        var idx = new CenterHistoryIndex();
+        idx.update(view);
+        for (Fight f : view.fights()) {
+            test(idx.fight(FightKey.of(f))==f, "owner-scoped modal lookup");
+            String label = CenterShellSelection.ownerLabel(merged, f);
+            test(f.ownerId().equals(A) ? label.equals("Primary") : !label.equals("Primary") && !label.equals("Ты"),
+                    "no current name in foreign duel");
+        }
+    }
+
     public static void main(String[] args) {
+        ownership();
         filters();
         large();
         detail();

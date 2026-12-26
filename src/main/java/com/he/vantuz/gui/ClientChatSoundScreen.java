@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Native chooser is opt-in. Neither a profile load nor an incoming message can open it. */
-public final class ClientChatSoundScreen extends Screen {
+public final class ClientChatSoundScreen extends VantuzGlassScreen {
     private static final AtomicBoolean CHOOSER = new AtomicBoolean();
     private static final int WIDTH = 418, HEIGHT = 222;
     private static final String[] LABELS = {"Выбрать файл", "Прослушать", "Сбросить", "Готово"};
@@ -69,7 +69,7 @@ public final class ClientChatSoundScreen extends Screen {
         UiFont.setScale(g.u);
         try {
             ctx.fill(0, 0, width, height, Theme.alpha(0, Math.round(120 * show)));
-            Theme.panel(ctx, x, y, g.dp(WIDTH), g.dp(HEIGHT), g.radius(Theme.RADIUS), Theme.BACKGROUND);
+            glassWindow(ctx, x, y, g.dp(WIDTH), g.dp(HEIGHT), mx, my, g.u);
             label(ctx, UiFont.TITLE_BOLD, "Звук уведомлений", 16, 12, 260, Theme.TEXT);
             String mode = chat.soundMode.is("Off") ? "Выкл" : chat.soundMode.is("Custom") ? "Свой" : "Minecraft";
             label(ctx, UiFont.TAB_BOLD, mode + "  ·  " + Math.round(chat.soundVolume.get()) + "%", 280, 12, 122, Theme.ACCENT);

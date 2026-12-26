@@ -60,7 +60,7 @@ public final class ConfigManager {
     private static final String HUD_DEFAULTS_OFF = "hudDefaultsOff";
     private static final String PANIC_RESUME = "resume";
     private static final Set<String> EQUIPMENT_APPEARANCE = Set.of("ItemArmor", "ItemOffhand", "ItemEnchantments", "ItemHudScale");
-    private static final Set<String> NAMEPLATE_APPEARANCE = Set.of("PlateOpacity", "Ping", "Prefix");
+    private static final Set<String> NAMEPLATE_APPEARANCE = Set.of("PlateOpacity", "Ping", "Prefix", "NameplateMode", "ServerSuffix", "NameplateScale");
 
     private final Path path;
     private final Path profilesDir;
@@ -105,45 +105,152 @@ public final class ConfigManager {
         guiCategory = category;
     }
 
-    public void save() {
-        JsonObject root = new JsonObject();
-        writeState(root);
+    public synchronized void save() { saveChecked(); }
 
-        JsonObject panels = new JsonObject();
-        panelPositions.forEach((name, position) -> {
-            JsonArray array = new JsonArray();
-            array.add(position[0]);
-            array.add(position[1]);
-            panels.add(name, array);
-        });
-        root.add("panels", panels);
+    /** Report an actual successful replacement to callers with a persisted-state baseline. */
+    public synchronized boolean saveChecked() {
+        try {
+            JsonObject root = readForUpdate();
+            // The currently registered module list is authoritative. Never restore an
+            // obsolete module, an old "Profiles" entry, or a stale Panic resume list.
+            JsonObject live = new JsonObject();
+            writeState(live);
+            JsonObject modules = live.getAsJsonObject("modules");
+            JsonObject oldModules = objectOrEmpty(root.get("modules"));
+            for (String name : modules.keySet()) {
+                JsonObject entry = modules.getAsJsonObject(name);
+                JsonObject old = objectOrEmpty(oldModules.get(name));
+                for (String key : old.keySet()) {
+                    if (!entry.has(key) && !PANIC_RESUME.equals(key))
+                        entry.add(key, old.get(key));
+                }
+                JsonObject settings = entry.getAsJsonObject("settings");
+                JsonObject oldSettings = objectOrEmpty(old.get("settings"));
+                for (String key : oldSettings.keySet())
+                    if (!settings.has(key)) settings.add(key, oldSettings.get(key));
+            }
+            root.add("modules", modules);
 
-        JsonArray friends = new JsonArray();
-        Friends.all().forEach(friends::add);
-        root.add("friends", friends);
+            JsonObject panels = new JsonObject();
+            panelPositions.forEach((name, position) -> {
+                JsonArray array = new JsonArray();
+                array.add(position[0]);
+                array.add(position[1]);
+                panels.add(name, array);
+            });
+            root.add("panels", panels);
 
-        JsonObject theme = new JsonObject();
+            JsonArray friends = new JsonArray();
+            Friends.all().forEach(friends::add);
+            root.add("friends", friends);
+
+            root.add("theme", writeTheme(objectOrEmpty(root.get("theme"))));
+            JsonObject gui = objectOrEmpty(root.get("gui"));
+            gui.addProperty("tab", guiTab);
+            gui.addProperty("category", guiCategory);
+            root.add("gui", gui);
+            root.addProperty("activeProfile", activeProfile);
+            root.addProperty(HUD_DEFAULTS_OFF, hudDefaultsOff);
+            replaceRoot(root);
+            return true;
+        } catch (IOException | RuntimeException error) {
+            VantuzClient.LOGGER.warn("Could not save config; keeping previous configuration", error);
+            return false;
+        }
+    }
+
+    private static JsonObject objectOrEmpty(JsonElement value) {
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
+    }
+
+    /** Read strictly before replacing a file. A missing file differs from an unreadable one. */
+    private JsonObject readForUpdate() throws IOException {
+        try (var reader = Files.newBufferedReader(path, java.nio.charset.StandardCharsets.UTF_8);
+             var json = new com.google.gson.stream.JsonReader(reader)) {
+            json.setStrictness(com.google.gson.Strictness.STRICT);
+            JsonObject root = JsonParser.parseReader(json).getAsJsonObject();
+            if (json.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT)
+                throw new IOException("Unexpected data after config object");
+            return root;
+        } catch (java.nio.file.NoSuchFileException absent) {
+            if (Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw absent;
+            JsonObject root = new JsonObject();
+            root.addProperty(HUD_DEFAULTS_OFF, hudDefaultsOff);
+            return root;
+        }
+    }
+
+    private void replaceRoot(JsonObject root) throws IOException {
+        Files.createDirectories(path.getParent());
+        Path tmp = Files.createTempFile(path.getParent(), "vantuz-config-", ".tmp");
+        try {
+            Files.writeString(tmp, GSON.toJson(root));
+            try {
+                Files.move(tmp, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            try { Files.deleteIfExists(tmp); }
+            catch (IOException error) { VantuzClient.LOGGER.warn("Could not remove temporary configuration write", error); }
+        }
+    }
+
+    private static JsonObject writeTheme(JsonObject theme) {
         theme.addProperty("preset", Theme.preset.name());
         theme.addProperty("accent", Theme.accentOverride);
         theme.addProperty("opacity", Theme.opacity);
         theme.addProperty("uiScale", Theme.uiScale);
         theme.addProperty("sounds", Theme.sounds);
-        root.add("theme", theme);
+        JsonObject glass = objectOrEmpty(theme.get("glass"));
+        for (var field : com.he.vantuz.gui.LiquidAppearance.write().entrySet())
+            glass.add(field.getKey(), field.getValue());
+        theme.add("glass", glass);
+        return theme;
+    }
 
-        JsonObject gui = new JsonObject();
-        gui.addProperty("tab", guiTab);
-        gui.addProperty("category", guiCategory);
-        root.add("gui", gui);
-
-        root.addProperty("activeProfile", activeProfile);
-        root.addProperty(HUD_DEFAULTS_OFF, hudDefaultsOff);
-
+    /** Updates only appearance after an explicit UI action. Preserve unrelated JSON and unreadable files. */
+    public synchronized boolean saveAppearance() {
         try {
-            Files.createDirectories(path.getParent());
-            Files.writeString(path, GSON.toJson(root));
-        } catch (IOException exception) {
-            VantuzClient.LOGGER.warn("Failed to save config", exception);
+            JsonObject root = readForUpdate();
+            root.add("theme", writeTheme(objectOrEmpty(root.get("theme"))));
+            replaceRoot(root);
+            return true;
+        } catch (IOException | RuntimeException error) {
+            VantuzClient.LOGGER.warn("Could not save appearance; keeping previous configuration", error);
+            return false;
         }
+    }
+
+    private static void readTheme(JsonObject theme) {
+        Theme.Preset preset = Theme.Preset.MINT;
+        var name = theme.get("preset");
+        if (name != null && name.isJsonPrimitive() && name.getAsJsonPrimitive().isString()) {
+            try { preset = Theme.Preset.valueOf(name.getAsString()); }
+            catch (IllegalArgumentException unknown) { /* old or unknown name; keep the default */ }
+        }
+        Theme.setPreset(preset);
+        var accent = theme.get("accent");
+        if (accent != null && accent.isJsonPrimitive() && accent.getAsJsonPrimitive().isNumber()) {
+            try {
+                int value = accent.getAsBigDecimal().intValueExact();
+                if (value != 0) Theme.setAccent(value);
+            } catch (ArithmeticException | NumberFormatException invalid) { /* keep the preset's accent */ }
+        }
+        Theme.setOpacity(themeFloat(theme, "opacity", 0.92f));
+        Theme.setUiScale(themeFloat(theme, "uiScale", 1f));
+        var sound = theme.get("sounds");
+        Theme.sounds = sound == null || !sound.isJsonPrimitive() || !sound.getAsJsonPrimitive().isBoolean() || sound.getAsBoolean();
+        com.he.vantuz.gui.LiquidAppearance.read(theme.get("glass"));
+    }
+
+    private static float themeFloat(JsonObject theme, String key, float fallback) {
+        JsonElement element = theme.get(key);
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) return fallback;
+        try {
+            float value = element.getAsFloat();
+            return Float.isFinite(value) ? value : fallback;
+        } catch (NumberFormatException invalid) { return fallback; }
     }
 
     public void load() {
@@ -163,27 +270,8 @@ public final class ConfigManager {
                     && root.get(HUD_DEFAULTS_OFF).isJsonPrimitive()
                     && root.get(HUD_DEFAULTS_OFF).getAsBoolean();
 
-            if (root.has("theme")) {
-                JsonObject theme = root.getAsJsonObject("theme");
-                Theme.Preset preset = Theme.Preset.MINT;
-                if (theme.has("preset")) {
-                    try {
-                        preset = Theme.Preset.valueOf(theme.get("preset").getAsString());
-                    } catch (IllegalArgumentException ignored) {
-                        // an unknown preset from an older config falls back to the default
-                    }
-                }
-                Theme.setPreset(preset);
-                if (theme.has("accent") && theme.get("accent").getAsInt() != 0) {
-                    Theme.setAccent(theme.get("accent").getAsInt());
-                }
-                if (theme.has("opacity")) {
-                    Theme.setOpacity(theme.get("opacity").getAsFloat());
-                }
-                if (theme.has("uiScale")) {
-                    Theme.setUiScale(theme.get("uiScale").getAsFloat());
-                }
-                Theme.sounds = !theme.has("sounds") || theme.get("sounds").getAsBoolean();
+            if (root.has("theme") && root.get("theme").isJsonObject()) {
+                readTheme(root.getAsJsonObject("theme"));
             }
 
             if (root.has("gui")) {
@@ -346,6 +434,16 @@ public final class ConfigManager {
         JsonObject root = new JsonObject();
         writeState(root);
         pristineModules = root.getAsJsonObject("modules");
+    }
+
+    /** Constructor value only, never a value read from the active profile. */
+    public JsonElement hudDefault(Module owner, Setting<?> field) {
+        if (owner == null || field == null || !com.he.vantuz.module.ModuleManager.isHudElement(owner)
+                || !owner.settings.all().contains(field) || pristineModules == null
+                || !pristineModules.has(owner.name)) return null;
+        JsonObject defaults = pristineModules.getAsJsonObject(owner.name).getAsJsonObject("settings");
+        JsonElement value = defaults.get(field.name);
+        return value == null ? null : value.deepCopy();
     }
 
     /**
@@ -584,6 +682,11 @@ public final class ConfigManager {
             JsonObject entry = modules.getAsJsonObject(module.name);
             if (module instanceof com.he.vantuz.module.render.PlayerESP
                     || module instanceof Nametags) restoreMissingOverheadSettings(module, entry);
+            if (module instanceof com.he.vantuz.module.render.StatisticsHud stats
+                    && (!entry.has("settings") || entry.get("settings").isJsonObject()
+                        && !entry.getAsJsonObject("settings").has(stats.layout.name))) {
+                stats.layout.set("Classic");
+            }
             if (entry.has("settings")) {
                 JsonObject settings = entry.getAsJsonObject("settings");
                 for (Setting<?> setting : module.settings.all()) {

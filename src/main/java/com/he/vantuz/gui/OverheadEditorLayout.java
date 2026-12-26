@@ -25,12 +25,12 @@ final class OverheadEditorLayout {
     final boolean stacked;
     final int rows;
     final Box panel, done, scene, high, names, style, armor, offhand, enchants, ping, prefix;
-    final Box scale, opacity, defaults, list, clear;
+    final Box mode, suffix, scale, plateScale, opacity, defaults, list, clear;
     private final int rightX, rightY;
 
     OverheadEditorLayout(int width, int height, float zoom, float opening) {
         stacked = width < height * 1.30f;
-        int w = stacked ? 368 : 724, h = stacked ? 718 : 444;
+        int w = stacked ? 368 : 724, h = stacked ? 738 : 456;
         float fit = Math.min(1f, Math.min((width - 8f) / w, (height - 8f) / h));
         g = GuiMetrics.of(Math.min(fit, fit * zoom));
         panel = new Box((width - g.dp(w)) / 2, (height - g.dp(h)) / 2 + g.dp(4 * (1 - opening)),
@@ -43,13 +43,16 @@ final class OverheadEditorLayout {
         armor = box(16, 292, 92, 24);
         offhand = box(116, 292, 112, 24);
         enchants = box(236, 292, 116, 24);
-        ping = box(16, 322, 158, 24);
-        prefix = box(184, 322, 168, 24);
+        mode = box(106, 262, 112, 24);
+        ping = box(16, 322, 82, 24);
+        prefix = box(100, 322, 104, 24);
+        suffix = box(208, 322, 144, 24);
         scale = box(158, 356, 148, 24);
-        opacity = box(158, 390, 148, 24);
+        plateScale = box(158, 386, 148, 24);
+        opacity = box(158, 416, 148, 24);
 
         rightX = stacked ? 16 : 372;
-        rightY = stacked ? 436 : 58;
+        rightY = stacked ? 456 : 58;
         rows = stacked ? 6 : 10;
         defaults = column(218, 0, 118, 24);
         list = column(0, LIST_TOP, 336, rows * ROW_HEIGHT);
@@ -59,6 +62,9 @@ final class OverheadEditorLayout {
     Box box(int x, int y, int w, int h) {
         return new Box(panel.x + g.dp(x), panel.y + g.dp(y), g.dp(x + w) - g.dp(x), g.dp(y + h) - g.dp(y));
     }
+
+    // This dialog has a 46 px title (not the 70 px two-row ClickGUI header).
+    int headerBottom() { return panel.y + g.dp(46); }
 
     Box column(int x, int y, int w, int h) { return box(rightX + x, rightY + y, w, h); }
     Box weapon(int i) { return box(16 + 85 * i, 200, 81, 24); }

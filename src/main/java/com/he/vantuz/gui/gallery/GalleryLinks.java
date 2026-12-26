@@ -7,7 +7,7 @@ import com.he.vantuz.statistics.Statistics;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 
-/** Gallery stores opaque links; only the active statistics snapshot may resolve one. */
+/** Gallery stores opaque links; resolve only exact owner, original server and fight identity. */
 public final class GalleryLinks {
     private GalleryLinks() {}
 
@@ -19,7 +19,7 @@ public final class GalleryLinks {
     private static BattleIndex index = new BattleIndex(null, false, java.time.Instant.MAX);
 
     public static long battleRevision() {
-        var current = Statistics.snapshot();
+        var current = Statistics.allSnapshot();
         boolean history = Statistics.galleryHistoryEnabled();
         var active = Statistics.galleryFight(MinecraftClient.getInstance());
         // Match the same local-day horizon as the Center's "all time" view after a clock/zone change.
@@ -90,27 +90,24 @@ public final class GalleryLinks {
         return new BattleIndex(snapshot,history,end).resolve(link);
     }
 
-    private record FightKey(String server, String id) {}
+    private record FightKey(String owner, String server, String id) {}
     private static final class BattleIndex {
-        private final String account;
         private final java.util.Map<FightKey,CenterData.Fight> rows;
 
         BattleIndex(CenterData.Snapshot snapshot, boolean history, java.time.Instant end) {
             if (!history || snapshot == null || !snapshot.available()) {
-                account = "";
                 rows = java.util.Map.of();
                 return;
             }
-            account = snapshot.accountId();
             var found = new java.util.HashMap<FightKey,CenterData.Fight>();
             for (var fight : snapshot.fights()) if (fight.start().isBefore(end))
-                found.put(new FightKey(fight.server(),fight.id()), fight);
+                found.put(new FightKey(CenterData.ownerId(snapshot, fight),fight.server(),fight.id()), fight);
             rows = java.util.Map.copyOf(found);
         }
 
         CenterData.Fight resolve(GalleryLibrary.FightLink link) {
-            if (link == null || !account.equals(link.account().toString())) return null;
-            return rows.get(new FightKey(link.server(),link.fightId().toString()));
+            if (link == null) return null;
+            return rows.get(new FightKey(link.account().toString(),link.server(),link.fightId().toString()));
         }
     }
 }

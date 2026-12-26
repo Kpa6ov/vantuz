@@ -65,7 +65,14 @@ public final class StatisticsSettingsCheck {
             restarted.fight().centerSettings(CenterData.Settings.defaults());
             must(Theme.ACCENT==0xffa388fc&&restarted.fight().layout.is("Detailed")
                 &&restarted.fight().recordBind.get()==GLFW.GLFW_KEY_F8,"reset is limited to statistics center settings");
-            restarted.stats().layout.set("Classic");
+            // An older saved HUD entry must use the new default, not the prior profile's choice.
+            Path legacy=sandbox.resolve("vantuz/profiles/legacy-compact.json");
+            Files.writeString(legacy, """
+                {"kind":"hud","modules":{"Statistics HUD":{"enabled":false,"settings":{"Текущий сервер":true}}}}
+                """);
+            must(next.loadProfile("legacy-compact").startsWith("Loaded"),"load legacy compact");
+            must(restarted.stats().layout.is("Classic")&&restarted.stats().currentOnly.get()
+                &&restarted.stats().offsetX()==7&&restarted.stats().offsetY()==-11,"missing mode defaults only");
             next.loadProfile("Statistics-QA");
             must(restarted.stats().layout.is("Horizontal")&&restarted.fight().centerSettings().equals(custom),"HUD profile round trip");
             System.out.println("StatisticsSettingsCheck PASS: legacy config, disabled/unbound defaults, distinct shortcuts, HUD layout and profile, tracker reset isolation");

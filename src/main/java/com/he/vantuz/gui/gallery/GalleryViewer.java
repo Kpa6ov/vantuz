@@ -4,6 +4,8 @@ import com.he.vantuz.gallery.GalleryActions;
 import com.he.vantuz.gallery.GalleryLibrary;
 import com.he.vantuz.gallery.GalleryTextures;
 import com.he.vantuz.gui.Theme;
+import com.he.vantuz.gui.VantuzGlassScreen;
+import com.he.vantuz.gui.LiquidSurface;
 import com.he.vantuz.gui.UiFont;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.Click;
@@ -22,7 +24,7 @@ import static com.he.vantuz.gui.gallery.ViewerLayout.Control.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 /** The navigation order is frozen on entry; image data is never retained in that list. */
-public final class GalleryViewer extends Screen {
+public final class GalleryViewer extends VantuzGlassScreen {
     private final GalleryLibrary library;
     private final GalleryActions actions;
     private final List<UUID> order;
@@ -79,7 +81,7 @@ public final class GalleryViewer extends Screen {
         float old = UiFont.scale();
         UiFont.setScale(l.scale);
         try {
-            c.fill(0,0,width,height,Theme.alpha(Theme.BACKGROUND,255));
+            glassWindow(c,0,0,width,height,mx,my,l.scale);
             GalleryLibrary.Entry e = entry();
             GalleryTextures.Frame frame = e == null ? null : textures.original(e);
             ViewerLayout.Rect area = l.canvas;
@@ -92,11 +94,14 @@ public final class GalleryViewer extends Screen {
                 ViewerLayout.Rect img = view.image(area,frame.width(),frame.height());
                 c.enableScissor(area.x(),area.y(),area.right(),area.bottom());
                 try {
+                    // Preserve the neutral matte behind transparent photo pixels only.
+                    c.fill(img.x(),img.y(),img.right(),img.bottom(),Theme.alpha(Theme.BACKGROUND,255));
                     c.drawTexture(RenderPipelines.GUI_TEXTURED,frame.texture(),img.x(),img.y(),0f,0f,
                             img.w(),img.h(),frame.width(),frame.height(),frame.width(),frame.height());
                 } finally { c.disableScissor(); }
             }
-            c.fill(0,0,width,l.toolbar.bottom(),Theme.alpha(Theme.HEADER,expanded ? 220 : 247));
+            if (expanded) LiquidSurface.drawCompact(c,0,0,width,l.toolbar.bottom(),0,1f);
+            else c.fill(0,0,width,l.toolbar.bottom(),0x310c1827);
             ViewerLayout.Rect t = l.title;
             String pos = (index + 1) + " / " + order.size();
             int gap=l.dp(l.compact?5:12),reserved=UiFont.CENTER_12.width(textRenderer,pos)+gap;
@@ -116,7 +121,7 @@ public final class GalleryViewer extends Screen {
             if (messageUntil > now) {
                 String s=UiFont.CENTER_12.trim(textRenderer,message,Math.max(1,width-l.dp(60)));
                 int tw=UiFont.CENTER_12.width(textRenderer,s), cy=l.toolbar.bottom()+l.dp(20);
-                Theme.rounded(c,(width-tw)/2-l.dp(9),cy-l.dp(12),tw+l.dp(18),l.dp(24),l.dp(7),Theme.alpha(Theme.HEADER,245));
+                LiquidSurface.drawCompact(c,(width-tw)/2-l.dp(9),cy-l.dp(12),tw+l.dp(18),l.dp(24),l.dp(7),1f);
                 UiFont.CENTER_12.drawCenteredY(c,textRenderer,s,width/2,cy,Theme.TEXT);
             }
         } finally { UiFont.setScale(old); }

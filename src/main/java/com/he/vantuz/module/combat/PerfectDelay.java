@@ -13,7 +13,8 @@ import net.minecraft.item.Items;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 
-/** Completes a manually started crossbow use. A timer or a charged item alone is never a cycle. */
+/** Completes each manually started crossbow charge. A timer or a charged item alone is never a cycle.
+ *  While use stays held, vanilla starts the next charge and this module fires it on server confirmation. */
 public final class PerfectDelay extends Module {
     private static PerfectDelay instance;
     private ClientWorld world;
@@ -27,17 +28,19 @@ public final class PerfectDelay extends Module {
     private final Cycle cycle = new Cycle();
 
     public PerfectDelay() {
-        super("PerfectDelay", "Удерживайте использование: арбалет выстрелит один раз, когда сервер подтвердит заряд",
+        super("PerfectDelay", "Удерживайте использование: арбалет стреляет, как только сервер подтвердит каждый заряд",
                 Category.COMBAT);
         instance = this;
     }
 
-    /** Separate possession of a fresh manual charge from consuming its one permitted shot. */
+    /** One owned charge at a time. After a shot, {@code spent} blocks reuse until the same crossbow
+     *  is observed uncharged, i.e. the server acknowledged the shot and can start a new charge. */
     static final class Cycle {
         boolean charging, spent;
         void arm() { if (!spent) charging = true; }
+        void observe(boolean charged) { if (spent && !charged) spent = false; }
         boolean consume(boolean charged, boolean available) {
-            if (!charging || !charged || !available) return false;
+            if (!charging || spent || !charged || !available) return false;
             charging = false;
             spent = true;
             return true;
@@ -105,7 +108,19 @@ public final class PerfectDelay extends Module {
         PerfectDelay m = instance;
         if (m == null || !m.fresh) return;
         m.fresh = false;
-        if (!m.isEnabled() || !m.live() || !m.mc.options.useKey.isPressed()) return;
+        adoptUse();
+    }
+
+    /** Vanilla's held repeat (use still pressed) started a fresh charge of an uncharged crossbow. */
+    public static void afterHeldUse() {
+        adoptUse();
+    }
+
+    /** Track a charge vanilla actually started. Never starts one itself. */
+    private static void adoptUse() {
+        PerfectDelay m = instance;
+        if (m == null || !m.isEnabled() || m.ignoreCurrentHold || !m.live()
+                || !m.mc.options.useKey.isPressed() || m.cycle.spent || m.cycle.charging) return;
         var p = m.mc.player;
         if (!p.isUsingItem()) return;
         var h = p.getActiveHand();
@@ -134,18 +149,23 @@ public final class PerfectDelay extends Module {
     public static void beginHeldRepeat() { if (instance != null) instance.heldRepeat = true; }
     public static void endHeldRepeat() { if (instance != null) instance.heldRepeat = false; }
 
-    /** Vanilla may repeat doItemUse while held even after a shot or slot switch. Guard just
-     * the crossbow's interactItem, after block/entity handling and all preceding hands.
-     * Mirror its pass-through for dry/cooling crossbows so offhand use is untouched. */
+    /** Guard just the crossbow's interactItem inside vanilla's held repeat (and any extra use
+     * attempt on the tick we fired). Charged crossbows are never fired here: our confirmed shot
+     * runs in poll(). An uncharged one with projectiles may start the next hold charge. */
     public static ActionResult heldCrossbowResult(PlayerEntity player, Hand hand) {
         PerfectDelay m = instance;
-        if (m == null || !m.isEnabled() || (!m.heldRepeat && !m.cycle.spent) || player != m.mc.player) return null;
+        if (m == null || !m.isEnabled() || player != m.mc.player) return null;
+        if (!m.heldRepeat && !m.cycle.spent) return null;
         ItemStack stack = player.getStackInHand(hand);
         if (!stack.isOf(Items.CROSSBOW)) return null;
+        boolean charged = CrossbowItem.isCharged(stack);
         if (player.getItemCooldownManager().isCoolingDown(stack)
-                || !CrossbowItem.isCharged(stack) && player.getProjectileType(stack).isEmpty()) return ActionResult.PASS;
-        m.syntheticEquipReset = hand;
-        return ActionResult.CONSUME;
+                || !charged && player.getProjectileType(stack).isEmpty()) return ActionResult.PASS;
+        if (m.cycle.spent || charged || !m.heldRepeat || m.ignoreCurrentHold) {
+            m.syntheticEquipReset = hand;
+            return ActionResult.CONSUME;
+        }
+        return null;
     }
 
     public static void beforeUseInputs() {
@@ -160,6 +180,17 @@ public final class PerfectDelay extends Module {
 
     private void poll() {
         if (!mc.options.useKey.isPressed()) { cancel(); return; }
+        if (cycle.spent) {
+            if (!live() || mc.world != world || mc.player != player || player.getInventory().getSelectedSlot() != slot) {
+                cancel();
+                return;
+            }
+            // The server removed CHARGED_PROJECTILES after our shot. Only now may vanilla
+            // start (and we adopt) the next charge while the button is still held.
+            if (player.getStackInHand(hand).isOf(Items.CROSSBOW)
+                    && !CrossbowItem.isCharged(player.getStackInHand(hand))) cycle.observe(false);
+            return;
+        }
         if (!cycle.charging) return;
         if (!live() || mc.world != world || mc.player != player || !player.isUsingItem()
                 || player.getActiveHand() != hand || player.getInventory().getSelectedSlot() != slot) {
@@ -184,7 +215,8 @@ public final class PerfectDelay extends Module {
                 && !player.getItemCooldownManager().isCoolingDown(now))) return;
         var shooter = player;
         var usedHand = hand;
-        forgetItems(); // consume first: reentrant callbacks or delayed confirmation cannot duplicate it
+        // consume first: reentrant callbacks or delayed confirmation cannot duplicate the shot.
+        // world/player/hand/slot stay tracked so poll() can observe the server clearing the charge.
         mc.interactionManager.stopUsingItem(shooter);
         // Do not redirect a use if another handler replaced the item on release.
         if (mc.player != shooter || !live() || !cycle.spent || shooter.getStackInHand(usedHand) != now

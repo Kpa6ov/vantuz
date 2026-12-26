@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Add, edit and remove entries of a StringListSetting. */
-public class StringListScreen extends Screen {
+public class StringListScreen extends VantuzGlassScreen {
     private static final int W = 400;
     private static final int H = 236;
     private static final int ROW_H = 20;
@@ -59,7 +59,7 @@ public class StringListScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         UiFont.setScale(1f);
         context.fill(0, 0, width, height, 0x6A000000);
-        Theme.panel(context, x, y, W, H, Theme.RADIUS + 2, Theme.BACKGROUND);
+        glassWindow(context, x, y, W, H, mouseX, mouseY, 1f);
 
         UiFont.TAB_BOLD.draw(context, textRenderer, setting.name, x + 14, y + 10, Theme.TEXT);
         drawRight(context, "Esc", x + W - 14, y + 11, Theme.TEXT_DIM);

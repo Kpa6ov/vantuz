@@ -9,6 +9,8 @@ import com.he.vantuz.gui.statistics.CenterData.View;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 /** Computed once per immutable selection. The chart and the cards share the same denominators. */
@@ -91,6 +93,7 @@ record CenterAnalyticsData(Summary overall, List<Bucket> buckets, List<Fight> re
         for (int i = 0; i < groups.length; i++) groups[i] = new Group();
         Group total = new Group();
         total.counts = view.totals();
+        total.authoritativeBest = view.periodDays()==0 && view.snapshot().lifetime().containsKey(view.server());
 
         for (var day : view.days()) {
             int index = (int) (ChronoUnit.DAYS.between(view.from(),day.date()) / span);
@@ -124,13 +127,15 @@ record CenterAnalyticsData(Summary overall, List<Bucket> buckets, List<Fight> re
 
     private static final class Group {
         Counts counts;
-        long wins, losses, unknown, streak, best;
+        long wins, losses, unknown, best;
+        final Map<String,Long> ownerStreak = new HashMap<>();
+        boolean authoritativeBest;
         boolean estimatedRange, estimatedDamage, estimatedReceived;
         void add(Counts next) { counts = counts == null ? next : counts.plus(next); }
         void observe(Fight fight) {
             switch (fight.outcome()) {
-                case WIN -> { wins++; best = Math.max(best, ++streak); }
-                case LOSS -> { losses++; streak = 0; }
+                case WIN -> { wins++; best = Math.max(best, ownerStreak.merge(fight.ownerId(),1L,Long::sum)); }
+                case LOSS -> { losses++; ownerStreak.remove(fight.ownerId()); }
                 case UNKNOWN -> unknown++; // no known win and no confirmed loss
             }
             estimatedRange |= fight.self().estimatedRange() && fight.self().rangeCount() > 0;
@@ -144,7 +149,8 @@ record CenterAnalyticsData(Summary overall, List<Bucket> buckets, List<Fight> re
             // Maxima from separate servers cannot be added or used as a single chronology.
             boolean complete = counts != null && counts.wins() == wins && counts.losses() == losses
                     && counts.unknown() == unknown && counts.fightCount() == wins + losses + unknown;
-            long record = counts == null ? -1 : complete ? best : counts.bestStreak();
+            long record = counts == null ? -1 : authoritativeBest && counts.bestStreak()>=0 ? counts.bestStreak()
+                    : complete ? best : counts.bestStreak();
             return new Summary(counts, record, estimatedRange, estimatedDamage, estimatedReceived);
         }
     }

@@ -85,7 +85,7 @@ final class CenterAnalytics implements AutoCloseable {
     }
     private static void article(CenterUi ui,int x,int y,int w,int h) {
         int radius = Theme.preset==Theme.Preset.MONO ? 2 : 15;
-        ui.panel(x,y,w,h,radius,Theme.SURFACE|0xff000000,Theme.BORDER);
+        ui.panel(x,y,w,h,radius,0x310c1827,0x25e4f2ff);
     }
     private static void dot(CenterUi ui,int x,int y,int color) { ui.box(x,y,8,8,3,color); }
 
@@ -125,7 +125,7 @@ final class CenterAnalytics implements AutoCloseable {
             for (int dy=TOP;dy<BOTTOM;dy+=7) ui.fill(x+px,y+dy,1,3,Theme.alpha(Theme.TEXT,110));
             int w=205;
             int tx = x + (px+9+w > 699 ? px-w-9 : px+9), ty = y+232;
-            ui.panel(tx,ty,w,80,10,Theme.BACKGROUND|0xff000000,Theme.BORDER);
+            ui.glass(tx,ty,w,80,10);
             ui.text(tx+12,ty+11,labels.titles[i],w-24,12,Theme.TEXT_DIM);
             for(int j=0;j<2;j++) {
                 int row=ty+34+j*21;
@@ -191,7 +191,7 @@ final class CenterAnalytics implements AutoCloseable {
         if (!menu) return;
         int x = Math.clamp(menuX,0,Math.max(0,ui.w()-MENU_W));
         int y = Math.clamp(menuY,0,Math.max(0,ui.h()-MENU_HEIGHT));
-        article(ui,x,y,MENU_W,MENU_HEIGHT);
+        ui.glass(x,y,MENU_W,MENU_HEIGHT,9);
         for(int i=0;i<5;i++) {
             int index=i, top=y+5+i*ROW_HEIGHT;
             boolean over=ui.hover(x+4,top,MENU_W-8,ROW_HEIGHT);

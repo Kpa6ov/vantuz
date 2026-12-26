@@ -28,12 +28,12 @@ final class CenterHistory {
     private int menuX, menuY, menuWidth;
 
     private static final class Card {
-        final String fightId;
+        final CenterHistoryIndex.FightKey fightId;
         Key rival;
         final boolean all;
         int page, scroll, maxScroll;
 
-        Card(String fightId, Key rival, boolean all) {
+        Card(CenterHistoryIndex.FightKey fightId, Key rival, boolean all) {
             this.fightId = fightId;
             this.rival = rival;
             this.all = all;
@@ -62,7 +62,7 @@ final class CenterHistory {
     void openFight(Fight fight) { openFight(fight, fight.opponents().isEmpty() ? -1 : 0); }
 
     private void openFight(Fight fight, int target) {
-        push(new Card(fight.id(), target < 0 ? null : CenterHistoryIndex.key(fight, target), false));
+        push(new Card(CenterHistoryIndex.FightKey.of(fight), target < 0 ? null : CenterHistoryIndex.key(fight, target), false));
     }
 
     void openRival(Key key) { push(new Card(null, key, false)); }
@@ -99,8 +99,7 @@ final class CenterHistory {
         int n = fights ? battles.size() : rivals.size(), page = filter.page();
         int rows = Math.min(PAGE_SIZE, n - page * PAGE_SIZE);
         int height = n == 0 ? 168 : 150 + ROW * rows;
-        ui.box(x, y, w, height, 15, Theme.BORDER);
-        ui.box(x + 1, y + 1, w - 2, height - 2, 14, Theme.SURFACE);
+        ui.panel(x, y, w, height, 15, 0x310c1827, 0x25e4f2ff);
         ui.field(fights ? "fight-search" : "rival-search", x + 19, y + 15, 222, 36,
                 filter.query(), "Найти противника", filter::query);
         if (fights) select(ui, x + w - 361, y + 15, 142, Menu.RESULT);
@@ -162,8 +161,7 @@ final class CenterHistory {
         int y = Math.clamp(menuY + 41, 4, ui.h() - h - 4);
         int w = menuWidth;
         ui.hit(x, y, w, h, () -> {});
-        ui.box(x, y, w, h, 9, Theme.BORDER);
-        ui.box(x + 1, y + 1, w - 2, h - 2, 8, Theme.alpha(Theme.SURFACE, 255));
+        ui.glass(x, y, w, h, 9);
         for (int i = 0; i < items.length; ++i) {
             int value = i, top = y + 4 + 34 * i;
             boolean selected = i == current(kind);
@@ -204,8 +202,7 @@ final class CenterHistory {
         card.scroll = Math.min(card.scroll, card.maxScroll);
         ui.fill(0, 0, ui.w(), ui.h(), 0xc504050a);
         ui.hit(x, y, WIDTH, h, () -> {});
-        ui.box(x, y, WIDTH, h, 17, Theme.mix(Theme.BORDER, Theme.TEXT_DIM, .22f));
-        ui.box(x + 1, y + 1, WIDTH - 2, h - 2, 16, Theme.alpha(Theme.SURFACE, 255));
+        ui.glass(x, y, WIDTH, h, 17);
         String title = fight != null ? "Сводка боя" : card.all ? "Все встречи · " + rival.label() : "Противник";
         label(ui, x + 23, y + 27, title, WIDTH - 100, 16, Theme.TEXT);
         int close = x + WIDTH - 59;

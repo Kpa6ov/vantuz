@@ -323,6 +323,10 @@ public class KillAura extends Module {
         if (!trigger.is("Click")) {
             return false;
         }
+        if (MaceKiller.clickBlockedByCooldown()) {
+            SilentAim.clear();
+            return false;
+        }
         // A click is a fresh look: reselect here so the FOV test uses the
         // direction the player clicked with, not the one from tick start.
         target = findTarget();
@@ -336,6 +340,20 @@ public class KillAura extends Module {
         }
         if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
             return false;
+        }
+        // Click owns the look: send it once, right before the hit, and only when the
+        // player relies on Silent Aim. Between clicks no rotation is spoofed at all.
+        // A Trigger Lock hit already faces the target, so it needs no look packet.
+        if (silentAim.get() && !triggerMode) {
+            // Make sure the mixin passes this look through instead of rewriting it,
+            // and that the next movement packet carries the real camera again.
+            SilentAim.clear();
+            float[] angles = targetAngles(target);
+            if (mc.player.networkHandler != null) {
+                mc.player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                        angles[0], angles[1], mc.player.isOnGround(), mc.player.horizontalCollision));
+                KillAura.onLookSent(angles[0], angles[1]);
+            }
         }
         clickClickedAt = System.nanoTime();
         attack(target);
@@ -355,6 +373,10 @@ public class KillAura extends Module {
             return false;
         }
         if (!trigger.is("Click") || mc.currentScreen != null) {
+            return false;
+        }
+        if (MaceKiller.clickBlockedByCooldown()) {
+            SilentAim.clear();
             return false;
         }
         if (mc.crosshairTarget != null && mc.crosshairTarget.getType() == HitResult.Type.BLOCK) {
@@ -604,7 +626,9 @@ public class KillAura extends Module {
      * steered by SilentAim instead, inside the movement packet.
      */
     private void updateSilentAim() {
-        if (!silentAim.get() || triggerMode) {
+        // Click never steers on tick: the single look for a hit is sent in onClick().
+        // MaceKiller's sync cooldown is still honoured by ownsClick() and onClick().
+        if (trigger.is("Click") || !silentAim.get() || triggerMode) {
             SilentAim.clear();
             return;
         }

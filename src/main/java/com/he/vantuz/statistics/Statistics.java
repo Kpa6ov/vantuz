@@ -64,8 +64,10 @@ public final class Statistics {
     }
     private static final Listener NONE=new Listener(){};
     private static final Snapshot EMPTY=new Snapshot("","",false,0,List.of(),List.of(),List.of(),Map.of(),null);
+    private static final Snapshot EMPTY_ALL=CenterData.aggregate(List.of(),EMPTY,0,true);
     private static final Summary UNAVAILABLE=new Summary(StatisticsLedger.EMPTY,0,0,false);
     private static volatile Snapshot published=EMPTY;
+    private static volatile long sessionEpoch;
     private static Listener listener=NONE;
     private static Statistics instance;
     private static boolean keepHistory=true;
@@ -77,6 +79,7 @@ public final class Statistics {
         thread.setDaemon(true);
         return thread;
     });
+    private final AccountViews views;
     private StatisticsLedger ledger;
     private StatisticsFiles files;
     private String account="",name="";
@@ -115,13 +118,34 @@ public final class Statistics {
     private record Pending(PlayerEntity victim,double health,long expires,StatisticsLedger.Sample sample) {}
     private record Identity(String id,String name) {}
 
-    private Statistics(Path directory) { this.directory=directory; }
+    private Statistics(Path directory) { this.directory=directory; views=new AccountViews(directory,io); }
     public static void listen(Listener value) { listener=value==null?NONE:value; }
     public static void keepHistory(boolean value) {
         keepHistory=value;
         if(instance!=null && instance.ledger!=null)instance.ledger.keepHistory(value);
     }
     public static Snapshot snapshot() { return published; }
+    public static long sessionEpoch() { return sessionEpoch; }
+    public static Snapshot allSnapshot() {
+        Statistics s=instance;
+        return s==null?EMPTY_ALL:s.views.result().snapshot();
+    }
+    /** Counts from the exact published Center view; play time advances without rebuilding history.
+     * A current streak has meaning only for the active account and selected server. */
+    public static Summary allSummary(boolean currentOnly) {
+        Statistics s=instance;
+        if(s==null)return UNAVAILABLE;
+        var result=s.views.result();
+        Snapshot view=result.snapshot();
+        if(!view.available() || !view.accountId().equals(s.account))return UNAVAILABLE;
+        String key=currentOnly ? (s.ledger==null?null:s.ledger.server()) : "";
+        if(key==null)return UNAVAILABLE;
+        CenterData.Counts counts=view.lifetime().get(key);
+        if(counts==null)return UNAVAILABLE;
+        var live=s.ledger==null?null:s.ledger.summary(currentOnly);
+        long play=live==null?-1:AccountCatalog.addTime(live.playMillis(),result.inactivePlay().getOrDefault(key,0L));
+        return new Summary(counts,live==null?-1:live.streak(),play,true);
+    }
     public static Summary summary(boolean currentOnly) {
         Statistics s=instance;
         if(s==null || s.ledger==null || !published.available() || !published.accountId().equals(s.account)
@@ -157,7 +181,7 @@ public final class Statistics {
             s.eligible=false;
             long now=System.currentTimeMillis();
             s.sync(client,now);
-            if(s.ledger==null)return;
+            if(s.ledger==null) {s.views.update(null,false,now);return;}
             s.ledger.expireDuel(now);
             if(s.player!=null)notifyListener(Listener::clock);
             long nanos=System.nanoTime();
@@ -181,6 +205,7 @@ public final class Statistics {
                 }
             }
             s.publish();
+            s.views.update(published,s.files!=null && (s.files.recovered() || s.files.conflict()),now);
             if(now-s.lastSave>=10000L || now<s.lastSave)s.flush(now);
         });
     }
@@ -195,8 +220,9 @@ public final class Statistics {
     /** Explicit account/client detach is a hard boundary even when the host is identical. */
     public static void invalidate() {
         if(MultiSessionManager.isBackground())return;
+        sessionEpoch++;
         published=EMPTY;
-        observe(s->s.leave(System.currentTimeMillis()));
+        observe(s->{s.views.select(s.account,s.name);s.leave(System.currentTimeMillis());});
     }
 
     public static void close() {
@@ -208,6 +234,8 @@ public final class Statistics {
             s.flush(now);
         } catch(RuntimeException e) { warn(e); }
         finally {
+            s.views.select("","");
+            sessionEpoch++;
             instance=null;
             published=EMPTY;
             s.io.shutdown();
@@ -300,6 +328,7 @@ public final class Statistics {
     }
 
     private void swap(Identity identity,long now) {
+        sessionEpoch++;
         published=EMPTY;
         leave(now);
         flush(now);
@@ -307,6 +336,7 @@ public final class Statistics {
         files=null;
         account=identity==null?"":identity.id;
         name=identity==null?"":identity.name;
+        views.select(account,name);
         if(identity!=null)files=new StatisticsFiles(directory,account,io,Statistics::warn);
     }
 

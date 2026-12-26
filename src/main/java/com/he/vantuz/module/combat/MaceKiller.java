@@ -1,5 +1,6 @@
 package com.he.vantuz.module.combat;
 
+import com.he.vantuz.VantuzClient;
 import com.he.vantuz.module.Category;
 import com.he.vantuz.module.Module;
 import com.he.vantuz.setting.BoolSetting;
@@ -32,6 +33,10 @@ public class MaceKiller extends Module {
 
     private final ModeSetting mode = add(new ModeSetting("Mode", "Legit", "Legit", "Force"));
     private final NumberSetting minFall = add(new NumberSetting("MinFall", 1.5, 1.5, 10.0, 0.5));
+    private final BoolSetting syncKillAura = add(new BoolSetting("SyncKillAura", false));
+    private final NumberSetting syncCooldown = add(new NumberSetting("SyncCooldown", 10, 1, 40, 1));
+    /** Time-based, so lag or paused world ticks cannot stretch the sync cooldown. */
+    private final SyncCooldown syncCooldownTimer = new SyncCooldown();
     private final NumberSetting spoofFall = add(new NumberSetting("SpoofFall", 10.0, 1.5, 40.0, 0.5));
     private final NumberSetting cone = add(new NumberSetting("Cone", 25, 5, 90, 5));
     private final NumberSetting minCharge = add(new NumberSetting("MinCharge", 0.9, 0.5, 1.0, 0.05));
@@ -40,13 +45,41 @@ public class MaceKiller extends Module {
     private final BoolSetting players = add(new BoolSetting("Players", true));
     private final BoolSetting mobs = add(new BoolSetting("Mobs", false));
 
+    private final BoolSetting diagnostics = add(new BoolSetting("Diagnostics", false));
+    private String lastDiagnostic;
+
+    private void reportState(String state) {
+        if (!diagnostics.get()) {
+            lastDiagnostic = null;
+        } else if (!state.equals(lastDiagnostic)) {
+            lastDiagnostic = state;
+            VantuzClient.LOGGER.info("[mace] {}", state);
+        }
+    }
+
+    @Override
+    public void onEnable() {
+        syncCooldownTimer.reset();
+        reportState("enabled");
+    }
+
+    @Override
+    public void onDisable() {
+        syncCooldownTimer.reset();
+        reportState("disabled");
+        lastDiagnostic = null;
+    }
+
     /** One smash per fall; without it the swing repeats every tick of the drop. */
     private boolean swungThisFall;
     private ClientPlayerEntity spentPlayer;
     private ClientWorld spentWorld;
 
     public static void worldChanged() {
-        if (INSTANCE != null) INSTANCE.forgetSpentFall();
+        if (INSTANCE != null) {
+            INSTANCE.forgetSpentFall();
+            INSTANCE.syncCooldownTimer.reset();
+        }
     }
 
     private void forgetSpentFall() {
@@ -71,36 +104,45 @@ public class MaceKiller extends Module {
     public MaceKiller() {
         super("MaceKiller", "Mace smash from real or faked fall distance", Category.COMBAT);
         INSTANCE = this;
+        syncCooldown.visibleWhen(syncKillAura::get);
     }
 
     @Override
     public void onTickStart() {
         observeFallBoundary();
         if (!mode.is("Legit")) {
+            reportState("Force: waiting for manual attack");
             return;
         }
         if (mc.player == null || mc.world == null || mc.interactionManager == null
                 || mc.currentScreen != null) {
+            reportState("Legit: client unavailable or screen open");
             return;
         }
         ClientPlayerEntity player = mc.player;
         if (!player.isAlive() || player.isSpectator()) {
+            reportState("Legit: dead or spectator");
             return;
         }
         if (player.isOnGround()) {
+            reportState("Legit: grounded");
             return;
         }
         if (swungThisFall) {
+            reportState("Legit: already swung this fall");
             return;
         }
         if (pauseOnUse.get() && player.isUsingItem()) {
+            reportState("Legit: using item");
             return;
         }
         if (player.fallDistance <= minFall.get()) {
+            reportState("Legit: waiting for MinFall");
             return;
         }
         LivingEntity target = targetNear();
         if (target == null) {
+            reportState("Legit: no eligible target");
             return;
         }
         // Charge is a preference, not a veto: half-charged still hurts, and a missed
@@ -109,10 +151,12 @@ public class MaceKiller extends Module {
         boolean charged = player.getAttackCooldownProgress(0.5f) >= minCharge.get();
         boolean lastChance = willLandNextTick(player) || leavesReachNextTick(target);
         if (!charged && !lastChance) {
+            reportState("Legit: waiting for charge");
             return;
         }
         int slot = maceSlot();
         if (slot < 0) {
+            reportState("Legit: no usable mace");
             return;
         }
         if (slot != player.getInventory().getSelectedSlot()) {
@@ -127,6 +171,10 @@ public class MaceKiller extends Module {
         spentPlayer = player;
         spentWorld = mc.world;
         swungThisFall = true;
+        if (diagnostics.get()) {
+            VantuzClient.LOGGER.info("[mace] Legit: attack requested target={} slot={} fall={} charged={} lastChance={}",
+                    target.getId(), slot, player.fallDistance, charged, lastChance);
+        }
     }
 
     /** Sends the rotation toward the target right before the smash. */
@@ -144,20 +192,59 @@ public class MaceKiller extends Module {
     /** Runs before the attack packet; Force mode fakes the fall for any mace swing. */
     public static void onAttack(PlayerEntity player) {
         MaceKiller module = INSTANCE;
-        if (module == null || !module.isEnabled() || player.isSpectator()
-                || !(player instanceof ClientPlayerEntity client)) {
+        if (module == null || !module.isEnabled() || !module.mode.is("Force")) {
             return;
         }
-        if (!module.mode.is("Force")) {
+        if (player.isSpectator()) {
+            module.logForce(player, "skip: spectator");
+            return;
+        }
+        if (!(player instanceof ClientPlayerEntity client)) {
+            module.logForce(player, "skip: not client player");
             return;
         }
         if (!(player.getMainHandStack().getItem() instanceof MaceItem)) {
+            module.logForce(player, "skip: no mace in main hand");
             return;
         }
         if (player.fallDistance > SMASH_FALL) {
+            module.logForce(player, "skip: natural fall");
+            return;
+        }
+        if (module.syncKillAura.get()) {
+            long now = System.nanoTime();
+            if (module.syncCooldownTimer.active(now)) {
+                module.logForce(player, "skip: sync cooldown");
+                return;
+            }
+            module.spoofFall(client, module.spoofFall.get());
+            int ticks = SyncCooldown.clampTicks(module.syncCooldown.get());
+            module.syncCooldownTimer.setTicks(ticks);
+            module.syncCooldownTimer.mark(now);
+            module.logForce(player, "spoofFall sent cooldownTicks=" + ticks
+                    + " cooldownMs=" + ticks * (SyncCooldown.NANOS_PER_TICK / 1_000_000L));
             return;
         }
         module.spoofFall(client, module.spoofFall.get());
+        module.logForce(player, "local handler completed");
+    }
+
+    /**
+     * True while a Force sync cooldown must keep KillAura Click off the target.
+     * Legit and Auto are never gated by it.
+     */
+    public static boolean clickBlockedByCooldown() {
+        MaceKiller module = INSTANCE;
+        return module != null && module.isEnabled() && module.mode.is("Force")
+                && module.syncKillAura.get()
+                && module.syncCooldownTimer.active(System.nanoTime());
+    }
+
+    private void logForce(PlayerEntity player, String result) {
+        if (diagnostics.get()) {
+            VantuzClient.LOGGER.info("[mace] Force: attack event result={} mace={} fall={}", result,
+                    player.getMainHandStack().getItem() instanceof MaceItem, player.fallDistance);
+        }
     }
 
     /** Legit mode owns the mace hit while falling, so KillAura cannot spend it early. */

@@ -117,8 +117,7 @@ public final class ClientChatNotifications {
         blocked.add(new ClientChatNoticeState.Obstacle(sw / 2 - 91, ctx.getScaledWindowHeight() - 69, 182, 20));
         int y = ClientChatNoticeState.top(x, width, h, armorTop, blocked) + Math.round(3 * (1 - fade));
         int alpha = Math.round(fade * 255);
-        Theme.rounded(ctx, x, y, width, h, HudStyle.RADIUS, Theme.alpha(Theme.BACKGROUND, Math.round(fade * 220)));
-        Theme.border(ctx, x, y, width, h, HudStyle.RADIUS, Theme.alpha(Theme.BORDER, alpha));
+        LiquidSurface.drawCompact(ctx, x, y, width, h, HudStyle.RADIUS, fade * (220f / 255f));
         int left = x + HudStyle.PADDING;
         HudStyle.drawIcon(ctx, left, y, HudStyle.Icon.BELL, Theme.alpha(Theme.ACCENT, alpha));
         int tx = HudStyle.textX(ctx, left, HudStyle.Icon.BELL);

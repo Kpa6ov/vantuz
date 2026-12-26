@@ -26,7 +26,7 @@ import static com.he.vantuz.gui.CrosshairEditorLayout.*;
 import static com.he.vantuz.gui.UiFont.*;
 
 /** Native editor for the current snapshot; opening this screen never enables the module. */
-public final class CrosshairEditorScreen extends Screen {
+public final class CrosshairEditorScreen extends VantuzGlassScreen {
     private enum Modal { NONE, SAVE, DELETE, COLOR, OVERWRITE }
     private static final String[] CHANNELS = {"Красный", "Зелёный", "Синий"};
     private static final String UP = "\ue2c6", DOWN = "\ue2c4", TRASH = "\ue872";
@@ -171,14 +171,18 @@ public final class CrosshairEditorScreen extends Screen {
         float old = UiFont.scale();
         UiFont.setScale(ui.g.u);
         try {
-            c.fill(0, 0, width, height, Theme.alpha(Theme.BACKGROUND, 255));
+            c.fill(0, 0, width, height, 0x6A000000);
+            Box sheet = expanded ? ui.big : ui.panel;
+            int pad = dp(6);
+            glassWindow(c, sheet.x()-pad, sheet.y()-pad, sheet.w()+2*pad, sheet.h()+2*pad,
+                    mouseX, mouseY, ui.g.u);
             if (expanded) {
                 stage(c);
                 return;
             }
             header(c);
             for (Box b : List.of(ui.shapes, ui.center, ui.settings))
-                surface(c, b, 17, Theme.SURFACE, Theme.BORDER);
+                surface(c, b, 17, 0x310c1827, 0x25e4f2ff);
             shapes(c);
             preview(c);
             settings(c);
@@ -371,14 +375,13 @@ public final class CrosshairEditorScreen extends Screen {
     private void tooltip(DrawContext c) {
         int w = Math.min(width - 4, NAME.width(textRenderer, hint) + dp(22)), h = dp(30);
         Box b = new Box(Math.clamp(mx - w/2, 2, width - w - 2), my + dp(42) < height ? my + dp(11) : my - dp(39), w, h);
-        surface(c, b, 7, Theme.alpha(Theme.HEADER, 255), Theme.SLIDER_BG);
+        LiquidSurface.drawCompact(c, b.x(), b.y(), b.w(), b.h(), radius(7), 1f);
         text(c, NAME, b.padX(dp(8)), hint, Theme.TEXT, 0);
     }
 
     private void drawMenu(DrawContext c) {
         Box b = ui.menu(names.size());
-        Theme.shadow(c, b.x(), b.y(), b.w(), b.h(), radius(10));
-        surface(c, b, 10, Theme.alpha(Theme.SURFACE, 255), Theme.SLIDER_BG);
+        LiquidSurface.drawCompact(c, b.x(), b.y(), b.w(), b.h(), radius(10), 1f);
         for (int i = first; i < Math.min(names.size(), first + MENU_ROWS); i++) {
             Box row = ui.menuRow(i - first);
             boolean on = names.get(i).equals(selected);
@@ -397,7 +400,7 @@ public final class CrosshairEditorScreen extends Screen {
         c.fill(0, 0, width, height, 0xc905060b);
         boolean palette = modal == Modal.COLOR;
         Box panel = palette ? ui.chooser : ui.dialog;
-        surface(c, panel, 16, Theme.alpha(Theme.SURFACE, 255), Theme.SLIDER_BG);
+        LiquidSurface.drawCompact(c, panel.x(), panel.y(), panel.w(), panel.h(), radius(16), 1f);
         String title = switch (modal) {
             case COLOR -> colorLabel;
             case SAVE -> "Сохранить пресет";

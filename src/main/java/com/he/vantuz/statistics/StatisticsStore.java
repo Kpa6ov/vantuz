@@ -11,6 +11,11 @@ import com.he.vantuz.statistics.StatisticsLedger.Book;
 import com.he.vantuz.statistics.StatisticsLedger.Row;
 import com.he.vantuz.statistics.StatisticsLedger.Totals;
 
+import com.sun.jna.platform.win32.Kernel32;
+import com.sun.jna.platform.win32.WinBase;
+import com.sun.jna.platform.win32.WinDef;
+import com.sun.jna.platform.win32.WinNT;
+import java.io.File;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -47,7 +52,18 @@ final class StatisticsStore {
     private final Path directory, primary, backup, lock;
     private final String account;
     private byte[] fingerprint;
-    private boolean ready, primaryGood;
+    private boolean ready, primaryGood, recovered;
+    boolean recovered() { return recovered; }
+    /** One bound shared by every primary/backup read in the scan, including invalid data. */
+    static final class ReadBudget {
+        private long remaining;
+        ReadBudget(long bytes) { remaining=Math.max(0,bytes); }
+        boolean exhausted() { return remaining==0; }
+        void reserve(long bytes) throws IOException {
+            if(bytes>remaining) {remaining=0;throw new IOException("statistics scan limit");}
+            remaining-=bytes;
+        }
+    }
 
     StatisticsStore(Path directory,String account) {
         this.directory=directory.toAbsolutePath().normalize();
@@ -62,6 +78,10 @@ final class StatisticsStore {
         private Conflict(String message) { super(message); }
     }
 
+    private static final class Oversized extends IOException {
+        private Oversized() { super("statistics file too large"); }
+    }
+
     private static void guard(Path file,boolean folder) throws IOException {
         if(Files.notExists(file,NO_LINKS))return;
         BasicFileAttributes a=Files.readAttributes(file,BasicFileAttributes.class,NO_LINKS);
@@ -69,29 +89,99 @@ final class StatisticsStore {
             throw new IOException("unexpected statistics path");
     }
 
-    private static byte[] read(Path file) throws IOException {
+    static void guardDirectory(Path directory) throws IOException {
+        // Check before enumerating, including parents of a redirected game/config path.
+        Path part=directory.toAbsolutePath().normalize().getRoot();
+        for(Path child:directory.toAbsolutePath().normalize()) {
+            part=part.resolve(child);
+            guard(part,true);
+            if(File.separatorChar=='\\' && !Files.notExists(part,NO_LINKS)) {
+                int flags=Kernel32.INSTANCE.GetFileAttributes(part.toString());
+                if(flags==-1 || (flags & (0x400|0x1000|0x40000|0x400000))!=0)
+                    throw new IOException("linked statistics directory");
+            }
+        }
+    }
+
+    /** Statistics files do not admit hard links or Windows reparse/recall points. */
+    private static void unlinked(Path file) throws IOException {
+        if(File.separatorChar=='\\') {
+            var k=Kernel32.INSTANCE;
+            int flags=k.GetFileAttributes(file.toString());
+            if(flags==-1 || (flags & (0x400|0x1000|0x40000|0x400000))!=0)
+                throw new IOException("linked statistics file");
+            var h=k.CreateFile(file.toString(),WinNT.FILE_READ_ATTRIBUTES,
+                    WinNT.FILE_SHARE_READ|WinNT.FILE_SHARE_WRITE|WinNT.FILE_SHARE_DELETE,
+                    null,WinNT.OPEN_EXISTING,WinNT.FILE_FLAG_OPEN_REPARSE_POINT,null);
+            if(h==null || WinBase.INVALID_HANDLE_VALUE.equals(h))throw new IOException("statistics file unavailable");
+            try {
+                var info=new WinBase.FILE_STANDARD_INFO();
+                if(!k.GetFileInformationByHandleEx(h,1,info.getPointer(),new WinDef.DWORD(info.size())))
+                    throw new IOException("statistics link information unavailable");
+                info.read();
+                if(info.NumberOfLinks!=1)throw new IOException("linked statistics file");
+            } finally { k.CloseHandle(h); }
+        } else if(!file.getFileSystem().supportedFileAttributeViews().contains("unix") ||
+                !Integer.valueOf(1).equals(Files.getAttribute(file,"unix:nlink",NO_LINKS)))
+            throw new IOException("unverified statistics link");
+    }
+
+    private static void guardFile(Path file) throws IOException {
         guard(file,false);
+        if(!Files.notExists(file,NO_LINKS))unlinked(file);
+    }
+
+    private static byte[] read(Path file) throws IOException { return read(file,null); }
+    private static byte[] read(Path file,ReadBudget budget) throws IOException {
+        guardFile(file);
         if(Files.notExists(file,NO_LINKS))return null;
         try(var in=Files.newInputStream(file,NO_LINKS)){
-            if(Files.size(file)>LIMIT)throw new IOException("statistics file too large");
-            byte[] data=in.readNBytes(LIMIT+1);
-            if(data.length>LIMIT)throw new IOException("statistics file too large");
+            long size=Files.size(file);
+            if(size>LIMIT)throw new Oversized();
+            int cap=LIMIT+1;
+            if(budget!=null) {
+                cap=(int)size+1;  // EOF probe detects replacement/growth; charged even on I/O failure
+                budget.reserve(cap);
+            }
+            byte[] data=in.readNBytes(cap);
+            if(data.length>LIMIT || budget!=null && data.length!=size)
+                throw new IOException("statistics size changed");
             return data;
         }
     }
 
-    Book load() throws IOException {
+    Book load() throws IOException { return load(null); }
+    Book loadReadOnly(ReadBudget budget) throws IOException {
+        return load(java.util.Objects.requireNonNull(budget));
+    }
+    private Book load(ReadBudget budget) throws IOException {
+        boolean readOnly=budget!=null;
         ready=false;
+        recovered=false;
         primaryGood=false;
-        guard(directory.getParent(),true);
-        guard(directory,true);
-        byte[] raw=read(primary);
-        fingerprint=digest(raw);
+        guardDirectory(directory);
+        if(!readOnly) {
+            // Validate destinations before enabling any active-account write.
+            guardFile(backup);
+            guardFile(lock);
+        }
+        byte[] raw;
+        boolean oversized=false;
+        try {
+            raw=read(primary,budget);
+        } catch(Oversized e) {
+            // The read-only catalog may recover an ordinary oversized file via its
+            // backup; the active writer must retain the original failure behavior.
+            if(!readOnly)throw e;
+            raw=null;
+            oversized=true;
+        }
+        fingerprint=readOnly?null:digest(raw);
         if(raw!=null) {
             try {
                 Book saved=decode(raw);
                 primaryGood=true;
-                ready=true;
+                ready=!readOnly;
                 return saved;
             } catch(Conflict e) {
                 throw e; // never replace data written by a later client
@@ -99,21 +189,23 @@ final class StatisticsStore {
                 // Keep bad bytes untouched if there is no good backup.
             }
         }
-        byte[] previous=read(backup);
-        if(previous==null && raw!=null)throw new IOException("statistics recovery required");
+        byte[] previous=read(backup,budget);
+        if(previous==null && (raw!=null || oversized))throw new IOException("statistics recovery required");
         Book result=previous==null?null:decode(previous);
-        ready=true;
+        ready=!readOnly;
+        recovered=result!=null;
         return result;
     }
 
     void save(Book book) throws IOException {
         if(!ready || !account.equals(book.account()) || book.schema()!=StatisticsLedger.SCHEMA)
             throw new IOException("statistics account or version mismatch");
-        guard(directory.getParent(),true);
-        guard(directory,true);
+        guardDirectory(directory);
         Files.createDirectories(directory);
-        guard(directory,true);
-        guard(lock,false);
+        guardDirectory(directory);
+        guardFile(primary);
+        guardFile(backup);
+        guardFile(lock);
         byte[] updated=encode(book);
         try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE,NO_LINKS);
             var held=channel.tryLock()) {
@@ -131,7 +223,8 @@ final class StatisticsStore {
     }
 
     private void replace(Path destination,byte[] data) throws IOException {
-        guard(destination,false);
+        guardDirectory(directory);
+        guardFile(destination);
         Path tmp=Files.createTempFile(directory,account+"-",".part");
         try {
             try(FileChannel out=FileChannel.open(tmp,StandardOpenOption.WRITE,NO_LINKS)) {

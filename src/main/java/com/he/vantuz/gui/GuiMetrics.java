@@ -25,23 +25,23 @@ final class GuiMetrics {
     private GuiMetrics(float scale) {
         u = scale;
         pad = dp(12);
-        titleH = dp(46);
-        tabsH = dp(40);
-        statusH = dp(28);
-        sideW = dp(214);
+        titleH = dp(70);
+        tabsH = 0;
+        statusH = 0;
+        sideW = dp(197);
         cardPad = dp(8);
         headH = dp(20);
         rowH = dp(20);
         rowGap = dp(6);
         sectionH = dp(24);
-        navH = dp(32);
-        searchH = dp(28);
-        tabH = dp(24);
+        navH = dp(36);
+        searchH = dp(37);
+        tabH = dp(36);
         gap = dp(6);
     }
 
     static GuiMetrics of(float scale) {
-        return new GuiMetrics(Math.max(0.01f, Math.min(1f, scale)));
+        return new GuiMetrics(Math.max(0.01f, Math.min(1.3f, scale)));
     }
 
     /** One design pixel in logical GUI pixels. */

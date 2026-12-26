@@ -43,7 +43,7 @@ public final class Theme {
 
     public static Preset preset = Preset.MINT;
     /** ARGB override; 0 means "use the preset accent". */
-    public static int accentOverride = 0;
+    public static int accentOverride = LiquidAppearance.INITIAL_ACCENT;
     /** Panel opacity, 0.70 - 1.0. */
     public static float opacity = 0.92f;
     /** Whole-interface zoom for the ClickGUI, 0.80 - 1.30. */
@@ -89,12 +89,12 @@ public final class Theme {
     }
 
     public static void setOpacity(float value) {
-        opacity = Math.max(0.70f, Math.min(1.0f, value));
+        opacity = Float.isFinite(value) ? Math.max(0.70f, Math.min(1.0f, value)) : 0.92f;
         apply();
     }
 
     public static void setUiScale(float value) {
-        uiScale = Math.max(0.80f, Math.min(1.30f, value));
+        uiScale = Float.isFinite(value) ? Math.max(0.80f, Math.min(1.30f, value)) : 1f;
     }
 
     public static void apply() {

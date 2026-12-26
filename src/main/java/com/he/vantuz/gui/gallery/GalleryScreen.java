@@ -3,6 +3,8 @@ package com.he.vantuz.gui.gallery;
 import com.he.vantuz.gallery.*;
 import com.he.vantuz.gallery.GalleryLibrary.Entry;
 import com.he.vantuz.gui.Theme;
+import com.he.vantuz.gui.VantuzGlassScreen;
+import com.he.vantuz.gui.LiquidSurface;
 import com.he.vantuz.gui.UiFont;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.Click;
@@ -20,7 +22,7 @@ import static org.lwjgl.glfw.GLFW.*;
 import static com.he.vantuz.gui.gallery.GalleryLayout.R;
 import static com.he.vantuz.gui.UiFont.*;
 
-public final class GalleryScreen extends Screen {
+public final class GalleryScreen extends VantuzGlassScreen {
     enum Layer {PAGE,MENU,SORT,RENAME,DELETE}
     record Hit(String key,R box,Runnable run){}
     final Screen parent; final GalleryLibrary library; final GalleryActions actions;
@@ -108,7 +110,9 @@ public final class GalleryScreen extends Screen {
         c=context;mx=l.d(mouseX);my=l.d(mouseY);clip=new R(0,0,l.w(),l.h());hits.clear();paintedLayer=layer.name();
         float old=UiFont.scale();UiFont.setScale(l.scale());
         textures.beginFrame();try{
-            c.fill(0,0,width,height,opaque(Theme.BACKGROUND));
+            c.fill(0,0,width,height,0x6A000000);
+            int sidePad=Math.max(0,dp(l.x()-8));
+            glassWindow(c,sidePad,0,width-2*sidePad,height,mouseX,mouseY,l.scale());
             if(l.w()<300||l.h()<185){text(new R(0,0,l.w(),l.h()),NAME,"Увеличьте окно",Theme.TEXT,1);return;}
             chrome();feed();bottom();inspector();
             if(undo!=null&&undo.remainingNanos()==0)undo=null;while(undo==null&&!olderUndo.isEmpty()){var prior=olderUndo.removeFirst();if(prior.remainingNanos()>0)undo=prior;}
@@ -130,6 +134,10 @@ public final class GalleryScreen extends Screen {
     void box(R r,int radius,int fill,int edge){if(r.w()<1||r.h()<1||!visible(r))return;
         Theme.rounded(c,dp(r.x()),dp(r.y()),span(r.x(),r.w()),span(r.y(),r.h()),Math.max(radius>0?1:0,dp(radius)),fill);
         if(edge!=0)Theme.hairline(c,dp(r.x()),dp(r.y()),span(r.x(),r.w()),span(r.y(),r.h()),Math.max(1,dp(radius)),1,edge);}
+    private void glass(R r,int radius) {
+        if (r.w()>0 && r.h()>0 && visible(r))
+            LiquidSurface.drawCompact(c,dp(r.x()),dp(r.y()),span(r.x(),r.w()),span(r.y(),r.h()),dp(radius),1f);
+    }
     boolean visible(R r){R a=r.crop(clip);return a.w()>0&&a.h()>0;}
     void text(R r,UiFont f,String s,int color,int align){if(s==null||s.isEmpty()||!visible(r))return;
         int w=span(r.x(),r.w());if(w<1)return;String t=f.trim(textRenderer,s,w);
@@ -162,7 +170,7 @@ public final class GalleryScreen extends Screen {
         button("import",new R(end-218,actY,162,36),"\ue2c6","Добавить снимки",1,()->run(actions.importImages()));
         button("close",new R(end-42,actY,42,36),"\ue5cd","",0,this::close);
         R p=new R(b.x()-1,b.y()-1,b.w()+2,b.h()+l.feedH()+51);
-        box(p,16,pane(),stroke());rule(b.x(),b.bottom()-1,b.w());
+        box(p,16,0x310c1827,0x25e4f2ff);rule(b.x(),b.bottom()-1,b.w());
         int x=b.x()+12,ty=b.y()+12;int[] ww={83,126,118};String[] nm={"Все","Избранное","Сражения"};
         String[] icon={"\ue9b0","\ue83a","\uea30"};boolean tiny=b.w()<380;
         for(int i=0;i<3;i++){int j=i,w=tiny?(b.w()-24)/3:ww[i];R r=new R(x,ty,w,34);
@@ -287,7 +295,7 @@ public final class GalleryScreen extends Screen {
         return e==null?215:2*pad+49+heroH+16+68+144+(e.fight()==null?0:64)+78;}
     private void inspector(){var outer=layout.side(page);Entry e=active();int natural=sideContent(e);
         int height=layout.sideW()==0?natural:Math.min(outer.h(),natural);
-        R r=new R(outer.x(),outer.y(),outer.w(),height);box(r,16,pane(),stroke());
+        R r=new R(outer.x(),outer.y(),outer.w(),height);box(r,16,0x310c1827,0x25e4f2ff);
         sideMax=Math.max(0,natural-height);sideScroll=Math.clamp(sideScroll,0,sideMax);
         clip(new R(r.x()+1,r.y()+1,r.w()-2,r.h()-2),()->{
             int p=layout.w()<=1210?13:17,x=r.x()+p,y=r.y()+p-sideScroll,w=r.w()-2*p;
@@ -363,7 +371,7 @@ public final class GalleryScreen extends Screen {
                 cmds.add(new Cmd("menu:delete","\ue872",batch?"Удалить выбранные ("+marked.size()+")":"Удалить",true,()->confirm(batch?listing.freeze(marked):List.of(e))));
             }
             int row=Math.min(33,(l.h()-14)/cmds.size());
-            R menu=GalleryLayout.clampMenu(menuX,menuY,layer==Layer.SORT?169:222,10+row*cmds.size(),l.w(),l.h());box(menu,12,surface(),stroke());
+            R menu=GalleryLayout.clampMenu(menuX,menuY,layer==Layer.SORT?169:222,10+row*cmds.size(),l.w(),l.h());glass(menu,12);
             for(int i=0;i<cmds.size();i++){var cmd=cmds.get(i);R rr=new R(menu.x()+5,menu.y()+5+row*i,menu.w()-10,row);
                 if(rr.has(mx,my))box(rr,6,tint(),0);
                 if(!cmd.icon.isEmpty())text(new R(rr.x()+4,rr.y(),27,row),CROSS_ICON,cmd.icon,cmd.danger?Theme.DANGER:Theme.TEXT_DIM,1);
@@ -373,7 +381,7 @@ public final class GalleryScreen extends Screen {
         int w=Math.min(410,l.w()-22),lines=layer==Layer.DELETE?Math.min(frozen.size(),Math.clamp((l.h()-154)/21,1,6)):0;
         int h=layer==Layer.DELETE?137+lines*21:174;
         R modalBox=GalleryLayout.clampMenu((l.w()-w)/2,(l.h()-h)/2,w,h,l.w(),l.h());
-        int x=modalBox.x()+19,y=modalBox.y()+13,aw=modalBox.w()-38;box(modalBox,16,pane(),stroke());
+        int x=modalBox.x()+19,y=modalBox.y()+13,aw=modalBox.w()-38;glass(modalBox,16);
         text(new R(x,y,aw,27),CENTER_18,layer==Layer.DELETE?"Переместить в корзину?":"Переименовать снимок",Theme.TEXT,0);
         if(layer==Layer.DELETE){
             text(new R(x,y+30,aw,22),CENTER_13,"Выбрано: "+frozen.size()+". Оригиналы останутся в корзине.",Theme.TEXT_DIM,0);
@@ -403,13 +411,13 @@ public final class GalleryScreen extends Screen {
             int next=name.offsetByCodePoints(to,1);if(to>start&&CENTER_12.width(textRenderer,name.substring(start,next))>limit)break;to=next;}
             lines.add(name.substring(start,to));start=to;}
         int h=12+18*lines.size(),top=row.y()>=h+6?row.y()-h-4:row.bottom()+4;
-        R r=GalleryLayout.clampMenu(row.x()-5,top,w,h,layout.w(),layout.h());box(r,8,surface(),Theme.ACCENT);hit("filenameTooltip",r,()->{});
+        R r=GalleryLayout.clampMenu(row.x()-5,top,w,h,layout.w(),layout.h());glass(r,8);hit("filenameTooltip",r,()->{});
         for(int i=0;i<lines.size();i++)text(new R(r.x()+9,r.y()+6+18*i,r.w()-18,18),CENTER_12,lines.get(i),Theme.TEXT,0);
     }
     private void acceptModal(){if(layer==Layer.DELETE){List<Entry> batch=frozen;cancelLayer();run(actions.trash(batch));}
         else if(layer==Layer.RENAME){String name=field.getText().strip();if(name.isEmpty())return;Entry e=menuEntry;cancelLayer();run(actions.rename(e,name));}}
     private void notice(){String s=toast==null?"":toast;int width=Math.min(layout.w()-16,Math.max(145,dpBack(CENTER_13.width(textRenderer,s))+36+(undo!=null?95:0)));
-        R r=new R((layout.w()-width)/2,layout.h()-57,width,39);box(r,10,surface(),stroke());
+        R r=new R((layout.w()-width)/2,layout.h()-57,width,39);glass(r,10);
         text(new R(r.x()+12,r.y(),r.w()-(undo==null?24:105),r.h()),CENTER_13,s,Theme.TEXT,0);
         if(undo!=null){GalleryActions.Undo token=undo;button("undo",new R(r.right()-89,r.y()+4,82,31),"","Отменить",3,()->{
             if(token!=undo||token.remainingNanos()<=0||System.nanoTime()>=toastUntil)return;undo=null;run(actions.undo(token));});}}

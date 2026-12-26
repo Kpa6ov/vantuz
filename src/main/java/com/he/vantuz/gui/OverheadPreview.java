@@ -5,11 +5,19 @@ import com.he.vantuz.module.render.PlayerESP;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 import java.util.List;
 
 /** Ephemeral controls and local sample data only. No player, module activation or config keys. */
 final class OverheadPreview {
+    private static final String SAMPLE_NAME = "Tulipeni";
+    private static final Text SAMPLE_DISPLAY = Text.empty()
+            .append(Text.literal("VIP ").formatted(Formatting.GOLD))
+            .append(Text.literal(SAMPLE_NAME).formatted(Formatting.WHITE))
+            .append(Text.literal(" I").formatted(Formatting.AQUA));
+
     private ItemPanel.Kind weapon = ItemPanel.Kind.SWORD;
     private List<ItemStack> six;
     boolean high = true;
@@ -25,9 +33,13 @@ final class OverheadPreview {
     }
 
     private Nameplate.Data sampleName(Nametags tags) {
-        return !names ? null : new Nameplate.Data("Tulipeni", tags.prefix.get() ? "VIP" : null,
-                tags.ping.get() ? 31 : null, tags.health.get() ? 20f : null,
-                tags.distance.get() ? 3.7d : null, false);
+        return names ? nameSample(tags) : null;
+    }
+
+    static Nameplate.Data nameSample(Nametags tags) {
+        return Nameplate.Data.styled(SAMPLE_NAME, SAMPLE_DISPLAY, SAMPLE_DISPLAY, null, tags.plateOptions(),
+                tags.ping.get() ? 26 : null, tags.health.get() ? 16.6f : null,
+                tags.distance.get() ? 12d : null, false);
     }
 
     void draw(DrawContext ctx, TextRenderer tr, OverheadEditorLayout.Box box, GuiMetrics g,

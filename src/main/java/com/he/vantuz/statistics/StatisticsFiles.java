@@ -30,6 +30,7 @@ final class StatisticsFiles {
         },io);
     }
 
+    boolean recovered() { return store.recovered(); }
     boolean loaded() { return initial!=null && initial.isDone(); }
 
     StatisticsLedger.Book take() {

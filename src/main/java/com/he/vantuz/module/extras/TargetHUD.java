@@ -15,7 +15,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import com.he.vantuz.setting.ModeSetting;
 import net.minecraft.util.hit.EntityHitResult;
 import org.joml.Matrix3x2fStack;
 
@@ -43,6 +43,7 @@ public class TargetHUD extends Module {
     /** Old default opacity; configs that still carry it are moved to the pill default. */
     private static final int LEGACY_OPACITY = 92;
 
+    public final ModeSetting layout = add(new ModeSetting("TargetHUD Layout", "Detailed", "Minimal", "Detailed", "Dynamic"));
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
@@ -90,7 +91,7 @@ public class TargetHUD extends Module {
         return Math.max(1, lastWidth);
     }
 
-    /** Real height of the last drawn pill; always one HudStyle row. */
+    /** Measured height of this mode, including the optional details/change row. */
     public int panelHeight() {
         return Math.max(1, lastHeight);
     }
@@ -130,33 +131,65 @@ public class TargetHUD extends Module {
         lastTime = now;
         lastEntity = target.getId();
         float hp = target.getHealth() + target.getAbsorptionAmount();
+        if (lastTracked.get() == target && now - sampleTime <= 500_000_000L && Float.isFinite(hp) && hp != previousHp) {
+            change = hp - previousHp;
+            changeUntil = now + 2_000_000_000L;
+        } else if (lastTracked.get() != target || now - sampleTime > 500_000_000L) {
+            changeUntil = 0;
+        }
+        previousHp = hp;
+        if (lastTracked.get() != target) lastTracked = new java.lang.ref.WeakReference<>(target);
+        sampleTime = now;
+        String changeLabel = now < changeUntil ? String.format(Locale.ROOT, "%+.1f HP", change) : "";
         drawPill(context, target.getName().getString(),
                 String.format(Locale.ROOT, "%.1f HP", hp),
                 String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target)),
-                target.getMainHandStack());
+                target.getMainHandStack(), changeLabel, bar);
     }
 
-    /**
-     * Draws the pill with sample data. The HUD editor calls it so the preview uses
-     * exactly the same layout as the live widget instead of a second copy.
-     */
-    public void renderPreview(DrawContext context) {
-        bar = 0.925f;
-        lastTime = 0;
-        drawPill(context, "Player123", "18.5 HP", "3.4m", new ItemStack(Items.DIAMOND_SWORD));
+    /** Paint one observation without advancing the live tracker or modifying its interpolation. */
+    public boolean renderEditor(DrawContext context) {
+        LivingEntity target = currentTarget();
+        if (target == null || mc.player == null || target == mc.player || target.getEntityWorld() != mc.world
+                || !target.isAlive() || target.isRemoved() || target.isSpectator()) {
+            renderPreview(context);
+            return false;
+        }
+        float fraction = Math.clamp(target.getHealth() / Math.max(1f, target.getMaxHealth()), 0f, 1f);
+        String changeLabel = lastTracked.get() == target && System.nanoTime() < changeUntil
+                ? String.format(Locale.ROOT, "%+.1f HP", change) : "";
+        drawPill(context, target.getName().getString(),
+                String.format(Locale.ROOT, "%.1f HP", target.getHealth() + target.getAbsorptionAmount()),
+                String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target)),
+                target.getMainHandStack(), changeLabel, fraction);
+        return true;
     }
+
+    /** Editor preview reads the local player, never creates a target or starts tracking one. */
+    public void renderPreview(DrawContext context) {
+        var p = mc.player;
+        float fraction = p == null ? 0f : Math.clamp(p.getHealth()/Math.max(1f, p.getMaxHealth()), 0f, 1f);
+        drawPill(context, p == null ? "Нет игрока" : p.getName().getString(),
+                p == null ? "" : String.format(Locale.ROOT, "%.1f HP", p.getHealth()+p.getAbsorptionAmount()),
+                "Дистанция —", p == null ? ItemStack.EMPTY : p.getMainHandStack(), "Изменение HP: —", fraction);
+    }
+
+    private java.lang.ref.WeakReference<LivingEntity> lastTracked = new java.lang.ref.WeakReference<>(null);
+    private float previousHp, change;
+    private long sampleTime, changeUntil;
 
     private float bar;
     private long lastTime;
     private int lastEntity;
 
     private void drawPill(DrawContext context, String rawName, String healthText,
-                          String distanceText, ItemStack heldStack) {
+                          String distanceText, ItemStack heldStack, String changeLabel, float fraction) {
         TextRenderer textRenderer = mc.textRenderer;
         String name = UiFont.HUD.trim(textRenderer, rawName, NAME_LIMIT);
         boolean showHealth = health.get() && !healthText.isEmpty();
-        boolean showDistance = distance.get() && !distanceText.isEmpty();
-        boolean showItem = heldItem.get() && heldStack != null && !heldStack.isEmpty();
+        boolean expanded = layout.is("Detailed");
+        boolean showDistance = expanded && distance.get() && !distanceText.isEmpty();
+        boolean showItem = expanded && heldItem.get() && heldStack != null && !heldStack.isEmpty();
 
         int nameWidth = UiFont.HUD.width(textRenderer, name);
         int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
@@ -166,15 +199,15 @@ public class TargetHUD extends Module {
         if (showHealth) {
             width += GAP + healthWidth;
         }
-        if (showDistance) {
-            width += GAP + distanceWidth;
-        }
-        if (showItem) {
-            width += GAP + ITEM_SIZE;
-        }
+        boolean deltaRow = layout.is("Dynamic") && showHealth && !changeLabel.isEmpty();
+        boolean second = showDistance || showItem || deltaRow;
+        int detailWidth = HudStyle.PADDING * 2 + (showDistance ? distanceWidth + GAP : 0)
+                + (showItem ? ITEM_SIZE : 0) + (deltaRow ? UiFont.HUD.width(textRenderer, changeLabel) : 0);
+        width = Math.max(width, detailWidth);
+        int height = HudStyle.HEIGHT * (second ? 2 : 1);
 
         lastWidth = Math.round(width * appearance.scale());
-        lastHeight = Math.round(HudStyle.HEIGHT * appearance.scale());
+        lastHeight = Math.round(height * appearance.scale());
         int left = appearance.screenX(mc.getWindow().getScaledWidth(), lastWidth, offsetX());
         int top = appearance.screenY(mc.getWindow().getScaledHeight(), lastHeight, offsetY());
         lastLeft = left;
@@ -182,11 +215,11 @@ public class TargetHUD extends Module {
 
 
         appearance.pushScale(context, left, top);
-        appearance.draw(context, left, top, width, HudStyle.HEIGHT);
+        appearance.draw(context, left, top, width, height);
         if (showHealth) {
             int y = top + HudStyle.HEIGHT - 2;
             context.fill(left + 4, y, left + width - 4, y + 1, Theme.alpha(Theme.TEXT, 32));
-            context.fill(left + 4, y, left + 4 + Math.round((width - 8) * bar), y + 1, Theme.ACCENT);
+            context.fill(left + 4, y, left + 4 + Math.round((width - 8) * fraction), y + 1, Theme.ACCENT);
         }
 
         int iconX = left + HudStyle.PADDING;
@@ -201,14 +234,16 @@ public class TargetHUD extends Module {
                     Theme.ACCENT);
             x += healthWidth;
         }
+        x = left + HudStyle.PADDING;
+        if (deltaRow) UiFont.HUD.drawBaseline(context, textRenderer, changeLabel, x,
+                baseline+HudStyle.HEIGHT, changeLabel.endsWith("—") ? Theme.TEXT_DIM : change < 0 ? Theme.DANGER : Theme.ACCENT);
         if (showDistance) {
-            x += GAP;
-            UiFont.HUD.drawBaseline(context, textRenderer, distanceText, x, baseline, Theme.TEXT_DIM);
+            UiFont.HUD.drawBaseline(context, textRenderer, distanceText, x, baseline+HudStyle.HEIGHT, Theme.TEXT_DIM);
             x += distanceWidth;
         }
         if (showItem) {
-            x += GAP;
-            drawHeldItem(context, heldStack, x, top);
+            if (showDistance) x += GAP;
+            drawHeldItem(context, heldStack, x, top+HudStyle.HEIGHT);
         }
         context.getMatrices().popMatrix();
     }

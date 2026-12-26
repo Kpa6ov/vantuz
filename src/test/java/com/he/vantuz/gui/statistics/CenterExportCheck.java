@@ -46,6 +46,8 @@ public final class CenterExportCheck {
 
     private static final class Source implements CenterData.Source {
         volatile Snapshot data;
+        long epoch;
+        @Override public long sessionEpoch() { return epoch; }
         Settings settings = Settings.defaults();
         Source(Snapshot snapshot) { data = snapshot; }
         @Override public Snapshot snapshot() { return data; }
@@ -80,6 +82,7 @@ public final class CenterExportCheck {
             View view = CenterData.select(source.data, 7, "Сервер-1", NOW, ZONE);
             check(view.fights().size() == 4, "period and server filter");
             checkCodec(view);
+            checkMultipleOwners();
             checkFiles(dir, config);
             checkController(dir, config, view, source);
             checkVolume();
@@ -90,6 +93,25 @@ public final class CenterExportCheck {
             try (var paths = Files.walk(dir)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
             }
+        }
+    }
+
+    private static void checkMultipleOwners() throws Exception {
+        String other = "69ca9866-4220-4fa2-9f35-2d2816318352";
+        var first = snapshot(ACCOUNT, List.of(fight(0,"Сервер-1","One")));
+        var second = snapshot(other, List.of(fight(0,"Сервер-1","Two")));
+        var merged = CenterData.aggregate(List.of(second), first, 3, false);
+        var v = CenterData.select(merged,0,"",NOW,ZONE);
+        String json = encode(v,null,false), csv = encode(v,null,true);
+        var rows = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("battles");
+        check(rows.size()==2 && rows.get(0).getAsJsonObject().get("localAccount").getAsInt()
+                != rows.get(1).getAsJsonObject().get("localAccount").getAsInt(), "separate pseudonyms");
+        check(!json.contains(ACCOUNT) && !json.contains(other) && !csv.contains(other)
+                && !csv.contains(ACCOUNT) && !json.contains("private-user") && !csv.contains("private-user"), "private owners");
+        for (var f : v.fights()) {
+            var single = JsonParser.parseString(encode(v,f,false)).getAsJsonObject().getAsJsonArray("battles");
+            check(single.size()==1 && single.get(0).getAsJsonObject().get("opponent").getAsString()
+                    .equals(f.opponents().getFirst().name()), "owner selected for single export with colliding IDs");
         }
     }
 
@@ -254,13 +276,16 @@ public final class CenterExportCheck {
         cancelled.poll(); check(!cancelled.active() && !Files.exists(dir.resolve("late.json")), "late result ignored");
         selected.set(json);
         export.open(view, null); export.choose(false); await(export, Phase.CONFIRM);
-        var ticket = new CenterExport.Ticket(ACCOUNT);
+        var ticket = new CenterExport.Ticket(ACCOUNT, source, source.epoch);
         source.data = snapshot("other-account", List.of());
         export.save(true); export.poll();
         check(!ticket.beginCommit() && !export.active(), "no write after profile change");
         check(Files.readString(json).equals(encode(view,view.fights().getFirst(),false)), "stale export rejected");
         source.data = view.snapshot();
-        var canceled = new CenterExport.Ticket(ACCOUNT);
+        source.epoch += 2; // The owner changed A/B/A while no frame was dispatched.
+        check(!ticket.beginCommit(), "stale A/B/A ticket still matched UUID");
+        ticket = new CenterExport.Ticket(ACCOUNT, source, source.epoch);
+        var canceled = new CenterExport.Ticket(ACCOUNT, source, source.epoch);
         check(canceled.cancel() && !canceled.valid() && !canceled.beginCommit(), "cancel wins before final move");
         check(ticket.beginCommit() && !ticket.cancel() && !ticket.beginCommit(), "single winner at commit");
         selected.set(config.resolve("vantuz.json"));

@@ -5,12 +5,13 @@ package com.he.vantuz.gui;
 final class ClickGuiTabBar {
     enum Tab { MODULES, ACCOUNTS, CONFIGS, HUD }
     enum Entry {
-        MODULES("Модули", Tab.MODULES), ACCOUNTS("Аккаунты", Tab.ACCOUNTS),
-        CONFIGS("Конфиги", Tab.CONFIGS), STATISTICS("Статистика", null),
-        GALLERY("Галерея", null), HUD("HUD", Tab.HUD);
+        MODULES("Модули", Tab.MODULES, "\uE9B0"), ACCOUNTS("Аккаунты", Tab.ACCOUNTS, "\uE7FD"),
+        CONFIGS("Конфиги", Tab.CONFIGS, "\uE2C7"), STATISTICS("Статистика", null, "\uE24B"),
+        GALLERY("Галерея", null, "\uE3F4"), HUD("HUD", Tab.HUD, "\uE30C");
         final String label;
         final Tab page;
-        Entry(String label, Tab page) { this.label = label; this.page = page; }
+        final String icon;
+        Entry(String label, Tab page, String icon) { this.label = label; this.page = page; this.icon=icon; }
     }
 
     private static final Entry[] ORDER = Entry.values();
@@ -52,6 +53,16 @@ final class ClickGuiTabBar {
             if (i + 1 < COUNT) x += gap;
         }
         end = x;
+    }
+
+    /** The approved Liquid header reserves a fixed design-width navigation area.
+     * Weighted slice edges are cumulative, so the final edge is exact at every scale. */
+    void layoutLiquid(int start, int end, int y, int height, int[] measured) {
+        this.y=y;this.height=height;this.right=Math.max(start,end);this.end=this.right;
+        int n=0;for(int v:measured)n+=Math.max(1,v);
+        int sum=0,last=start;
+        for(int i=0;i<COUNT;i++){sum+=Math.max(1,measured[i]);int next=start+(int)Math.round((this.right-start)*(sum/(double)n));
+            left[i]=last;widths[i]=next-last;last=next;}
     }
 
     int x(int i) { return left[i]; }

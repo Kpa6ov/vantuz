@@ -19,7 +19,97 @@ public final class CenterDataCheck {
     private static void eq(Object a,Object b) {
         if(!a.equals(b)) throw new AssertionError(a+" != "+b);
     }
+    private static CenterData.Counts scoped(long n,long best) {
+        return new CenterData.Counts(n,2*n,n,0,1,best,3*n,n*(n+1d),n,2*n,n,1,1000*n,n,
+                n,1,0,0,0,2*n,n,2*n,0,0);
+    }
+    private static void aggregateCheck() {
+        var zone=ZoneId.of("UTC");
+        var now=Instant.parse("2026-03-08T19:00:00Z");
+        var today=now.atZone(zone).toLocalDate();
+        var missing=new CenterData.Snapshot("","",false,0,List.of(),List.of(),List.of(),Map.of(),null);
+        var none=CenterData.aggregate(List.of(),missing,1,false);
+        eq(none.available(),false); eq(none.accountCount(),0);
+        if(CenterData.select(none,0,"",now,zone).totals()!=null)throw new AssertionError("fabricated zero");
+        for (int n : new int[]{1,2,12}) {
+            List<CenterData.Snapshot> profiles=new ArrayList<>();
+            for (int i=0;i<n;i++) {
+                String owner="owner-"+i;
+                var c=scoped(i+1,i%3);
+                var day=today.minusDays(new int[]{0,14,45}[i%3]);
+                String server=i%3==2 ? "other" : "shared";
+                // Different owners intentionally have the same fight ID, timestamps and server.
+                var f=fight("fight",day.atStartOfDay(zone).toInstant().toString(),server);
+                profiles.add(new CenterData.Snapshot(owner,i==0?"active-name":"",true,1,List.of(server),
+                        List.of(f),List.of(new CenterData.Day(day,server,c)),Map.of("",c,server,c),
+                        i==2 ? today.minusDays(3) : null));
+            }
+            var active=profiles.getFirst();
+            List<CenterData.Snapshot> disk=new ArrayList<>(profiles);
+            disk.set(0,new CenterData.Snapshot(active.accountId(),"stale disk",true,999999,
+                    List.of(),List.of(),List.of(),Map.of("",scoped(9999,9999)),null));
+            if(n>1)disk.add(profiles.get(1));
+            var all=CenterData.aggregate(disk,active,25,false);
+            eq(all.accountId(),active.accountId()); eq(all.accountCount(),n); eq(all.revision(),25L);
+            eq(all.allAccounts(),true); eq(all.incomplete(),false);
+            eq(all.fights().size(),n);
+            eq(all.fights().stream().map(CenterData.Fight::ownerId).distinct().count(),(long)n);
+            for (var row:all.fights()) {
+                eq(row.ownerName(),row.ownerId().equals(active.accountId()) ? "active-name" : "");
+                eq(CenterData.ownerId(all,row),row.ownerId());
+            }
+            eq(CenterData.ownerId(active,active.fights().getFirst()),active.accountId());
+            eq(CenterData.ownerId(all,active.fights().getFirst()),"");
+            java.util.Collections.reverse(disk);
+            eq(all,CenterData.aggregate(disk,active,25,false));
+
+            for (int period:new int[]{7,30,0}) for(String server:List.of("","shared","other")) {
+                var view=CenterData.select(all,period,server,now,zone);
+                long kills=0,hits=0,samples=0,winBest=0,nFights=0;
+                double sum=0;
+                java.util.Set<String> keys=new java.util.HashSet<>();
+                for (int i=0;i<n;i++) {
+                    int daysOld=new int[]{0,14,45}[i%3];
+                    String actual=i%3==2?"other":"shared";
+                    if((period!=0 && daysOld>=period)||(!server.isEmpty()&&!server.equals(actual)))continue;
+                    long v=i+1;
+                    kills+=v; hits+=3*v; samples+=v; sum+=v*(v+1d); nFights++; winBest=Math.max(winBest,i%3);
+                    keys.add(daysOld+"|"+actual);
+                }
+                eq((long)view.fights().size(),nFights);
+                eq(view.days().size(),keys.size());
+                eq(view.partial(), n>2 && !server.equals("shared"));
+                if(nFights==0) {
+                    if(view.totals()!=null)throw new AssertionError("missing server/period must not be a measured zero");
+                } else {
+                    eq(view.totals().kills(),kills); eq(view.totals().hits(),hits);
+                    eq(view.totals().rangeCount(),samples); eq(view.totals().rangeSum(),sum);
+                    if (period==0) eq(view.totals().bestStreak(),winBest);
+                    for(int i=1;i<view.fights().size();i++) {
+                        if(view.fights().get(i-1).start().isBefore(view.fights().get(i).start()))
+                            throw new AssertionError("history order");
+                    }
+                }
+            }
+            var failed=new CenterData.Snapshot(active.accountId(),"",false,5,List.of(),List.of(),List.of(),Map.of(),null);
+            var activeUnreadable=CenterData.aggregate(disk,failed,26,false);
+            eq(activeUnreadable.accountCount(),n-1); eq(activeUnreadable.available(),n>1);
+            eq(activeUnreadable.incomplete(),true);
+            eq(CenterData.select(activeUnreadable,30,"",now,zone).partial(),true);
+            var partial=CenterData.aggregate(disk,active,27,true);
+            eq(partial.incomplete(),true);
+            eq(CenterData.select(partial,7,"shared",now,zone).partial(),true);
+        }
+        // Unknowns in a loaded record stay unknown when another account has measured data.
+        var noHits=metrics(-1,-1,Double.NaN,-1);
+        var a=new CenterData.Snapshot("first","",true,1,List.of(),List.of(),List.of(),Map.of("",noHits),null);
+        var b=new CenterData.Snapshot("second","",true,1,List.of(),List.of(),List.of(),Map.of("",scoped(3,2)),null);
+        var merged=CenterData.aggregate(List.of(a),b,1,false).lifetime().get("");
+        eq(merged.kills(),-1L); eq(merged.hits(),-1L); eq(merged.rangeCount(),-1L);
+        if(!Double.isNaN(merged.rangeSum()))throw new AssertionError("unknown distance");
+    }
     public static void main(String[] args) {
+        aggregateCheck();
         var zone=ZoneId.of("America/New_York");
         var now=Instant.parse("2026-03-08T19:00:00Z");
         var boundary=fight("at","2026-03-02T05:00:00Z","A:25565");
@@ -62,6 +152,6 @@ public final class CenterDataCheck {
         eq(CenterData.source().snapshot(),s);
         CenterData.bind(null);
         eq(CenterData.source().snapshot().available(),false);
-        System.out.println("CenterDataCheck PASS: immutable scope, origin and dates across DST, full range, coverage, weighted measurements, no unavailable rows");
+        System.out.println("CenterDataCheck PASS: immutable scope, origin and dates across DST, full range, coverage, weighted measurements, no unavailable rows; 0/1/2/12 owners, shared date/server, weighted sums, active dedup, collisions and partial scopes");
     }
 }

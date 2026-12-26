@@ -15,7 +15,8 @@ import org.lwjgl.glfw.GLFW;
 import java.util.List;
 
 /** Group controls live in their own screen: a password cannot reach the chat editor. */
-public final class ClientChatRooms extends Screen {
+public final class ClientChatRooms extends VantuzGlassScreen {
+    private final ClientChatScreen.EscapeGesture escape = new ClientChatScreen.EscapeGesture();
     private static final int W = 592, H = 354;
     private static final RelayClient RELAY = RelayClient.INSTANCE;
     private final Screen parent;
@@ -106,8 +107,7 @@ public final class ClientChatRooms extends Screen {
         float old = UiFont.scale();
         UiFont.setScale(scale);
         try {
-            int radius = px(Theme.RADIUS);
-            Theme.panel(ctx, x, y, px(W), px(H), radius, Theme.BACKGROUND);
+            glassWindow(ctx, x, y, px(W), px(H), mx, my, scale);
             label(ctx, UiFont.TITLE_BOLD, "Закрытые группы", box(18, 12, 340, 26), Theme.TEXT);
             button(ctx, box(484, 12, 90, 26), "Назад · Esc", 0, false, true, mx, my);
             ctx.fill(x + 1, y + px(50), x + px(W) - 1, y + px(50) + 1, Theme.BORDER);
@@ -224,7 +224,7 @@ public final class ClientChatRooms extends Screen {
     }
 
     @Override public boolean keyPressed(KeyInput input) {
-        if (input.isEscape()) { close(); return true; }
+        if (input.isEscape()) { escape.press(); return true; }
         if (RELAY.groupPending()) return true;
         if (input.isTab()) focus(name.isFocused() ? password : name);
         else if (input.isEnter()) {
@@ -242,8 +242,17 @@ public final class ClientChatRooms extends Screen {
     }
 
     @Override public void removed() {
+        escape.clear();
         if (password != null) password.setText("");
     }
-    @Override public void close() { client.setScreen(parent); }
+    @Override public boolean keyReleased(KeyInput input) {
+        if (input.isEscape()) {
+            if (escape.release() && client.currentScreen == this) close();
+            return true;
+        }
+        return super.keyReleased(input);
+    }
+
+    @Override public void close() { escape.clear(); client.setScreen(parent); }
     @Override public boolean shouldPause() { return false; }
 }

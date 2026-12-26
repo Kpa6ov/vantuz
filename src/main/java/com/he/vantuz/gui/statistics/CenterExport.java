@@ -43,6 +43,8 @@ final class CenterExport {
     private CompletableFuture<CenterExportFiles.Target> choice;
     private CompletableFuture<Void> saving;
     private Ticket ticket;
+    private CenterData.Source source;
+    private long epoch;
     private String message = "";
 
     CenterExport() {
@@ -95,8 +97,7 @@ final class CenterExport {
     private static int radius(int r) { return Theme.preset == Theme.Preset.MONO ? 2 : r; }
 
     private static void card(CenterUi ui, int x, int y, int w, int h, String title) {
-        ui.box(x, y, w, h, radius(15), Theme.BORDER);
-        ui.box(x + 1, y + 1, w - 2, h - 2, radius(14), Theme.alpha(Theme.SURFACE, 255));
+        ui.panel(x, y, w, h, radius(15), 0x310c1827, 0x25e4f2ff);
         ui.text(x + 19, y + 19, title, w - 38, 16, Theme.TEXT);
     }
 
@@ -174,6 +175,8 @@ final class CenterExport {
     void open(View selected, Fight single) {
         if (active()) return;
         release();
+        source = CenterData.source();
+        epoch = source.sessionEpoch();
         view = selected;
         fight = single;
         phase = Phase.CHOOSE;
@@ -188,8 +191,9 @@ final class CenterExport {
 
     private boolean current() {
         if (view == null || !view.snapshot().available()) return false;
-        var snap = CenterData.source().snapshot();
-        return snap.available() && view.snapshot().accountId().equals(snap.accountId());
+        if (source != CenterData.source() || source.sessionEpoch() != epoch) return false;
+        var snap = source.snapshot();
+        return snap.available() && !snap.accountId().isBlank() && view.snapshot().accountId().equals(snap.accountId());
     }
 
     boolean back() {
@@ -207,6 +211,7 @@ final class CenterExport {
         if (ticket != null) ticket.cancel();
         release();
         view = null;
+        source = null;
         fight = null;
         ticket = null;
         choice = null;
@@ -281,7 +286,7 @@ final class CenterExport {
         Fight one = fight;
         boolean asCsv = csv;
         CenterExportFiles.Target output = target;
-        Ticket guard = new Ticket(selected.snapshot().accountId());
+        Ticket guard = new Ticket(selected.snapshot().accountId(), source, epoch);
         ticket = guard;
         saving = background(() -> {
             CenterExportFiles.write(output, replace,
@@ -295,7 +300,13 @@ final class CenterExport {
         private final String account;
         private volatile boolean cancelled;
         private boolean committing;
-        Ticket(String account) { this.account = account; }
+        private final CenterData.Source source;
+        private final long epoch;
+        Ticket(String account, CenterData.Source source, long epoch) {
+            this.account = account;
+            this.source = source;
+            this.epoch = epoch;
+        }
         boolean valid() { return !cancelled; }
         synchronized boolean cancel() {
             if (committing) return false;
@@ -303,8 +314,10 @@ final class CenterExport {
             return true;
         }
         synchronized boolean beginCommit() {
-            var active = CenterData.source().snapshot();
-            if (cancelled || committing || !active.available() || !account.equals(active.accountId())) return false;
+            if (cancelled || committing || source != CenterData.source() || source.sessionEpoch() != epoch) return false;
+            var active = source.snapshot();
+            if (!active.available() || account.isBlank() || !account.equals(active.accountId()) || source.sessionEpoch() != epoch)
+                return false;
             committing = true;
             return true;
         }
@@ -317,8 +330,7 @@ final class CenterExport {
         int x = ui.x() + (ui.w() - width) / 2, y = ui.y() + (ui.h() - height) / 2;
         int left = x + 23, inner = width - 46, row = y + 141;
         ui.fill(ui.x(), ui.y(), ui.w(), ui.h(), 0xCC05060A);
-        ui.box(x, y, width, height, radius(17), Theme.BORDER);
-        ui.box(x + 1, y + 1, width - 2, height - 2, radius(16), Theme.alpha(Theme.BACKGROUND, 255));
+        ui.glass(x, y, width, height, radius(17));
         ui.text(left, y + 28, fight == null ? "Экспорт статистики" : "Экспорт боя", inner - 50, 16, Theme.TEXT);
         ui.button(x + width - 59, y + 23, 36, 30, "×", this::back);
         ui.fill(left, y + 124, inner, 1, Theme.BORDER);
@@ -330,13 +342,15 @@ final class CenterExport {
         String place = fight == null ? view.server() : fight.server();
         String dates = fight == null ? (view.periodDays() == 0 ? "Всё время · " : "")
                 + DATE.format(view.from()) + " — " + DATE.format(view.to()) : TIME.format(fight.start().atZone(view.zone()));
-        String range = (place.isEmpty() ? "Все серверы" : place) + " · " + dates;
+        String ownerScope = fight == null ? CenterShellSelection.scope(view.snapshot())
+                : "Владелец: " + CenterShellSelection.ownerLabel(view.snapshot(), fight);
+        String range = ownerScope + " · " + (place.isEmpty() ? "Все серверы" : place) + " · " + dates;
         String scope = fight == null ? "Все доступные бои без фильтра по нику и исходу. Записей: " + view.fights().size() + "."
                 : "Только выбранный бой. Записей: 1.";
         if (view.partial() && fight == null) scope += " История неполная.";
         if (phase == Phase.CONFIRM) {
             range = "Заменить существующий файл?";
-            scope = target.path().getFileName().toString();
+            scope = ownerScope + " · " + target.path().getFileName();
         }
         ui.text(left, y + 66, range, inner, 13, Theme.TEXT_DIM);
         ui.text(left, y + 88, scope, inner, 13, Theme.TEXT_DIM);

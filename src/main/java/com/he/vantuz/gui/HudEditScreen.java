@@ -19,14 +19,22 @@ import java.util.*;
 import static com.he.vantuz.gui.HudPanel.ROW;
 import static org.lwjgl.glfw.GLFW.*;
 
-/** The panel overlays a 1:1 canvas. Collapsing it never changes saved positions. */
-public class HudEditScreen extends Screen {
+/** Native projected HUD board. The clean preview and storage retain real scaled-screen coordinates. */
+public class HudEditScreen extends VantuzGlassScreen {
     private static final int INSPECT_TOP = 48, FOOTER = 47;
-    private static final HudPanel panel = new HudPanel();
-    private static boolean collapsed;
+    private final HudEditorChrome desktop = new HudEditorChrome();
+    private final HudBoardLayout.View view = new HudBoardLayout.View();
+    private boolean collapsed, windowed, lensOpen=true, layoutMenu, navMenu;
+    private double gripX,gripY, panX,panY;
+    private int chromeDrag, panButton=-1;
+    private final List<Control> chrome = new ArrayList<>();
+    private boolean focused;
+    private record Control(String id,int x,int y,int w,int h,String hint,Runnable action) {
+        boolean hit(double px,double py) {return px>=x && py>=y && px<x+w && py<y+h;}
+    }
     private final HudPanel.Escape escape = new HudPanel.Escape();
     private final Anim gripHover = new Anim(0f,120f);
-    private HudPanel.Grab panelDrag;
+
     private int canvasButton = -1;
     private final Screen parent;
     private final List<Module> elements;
@@ -46,7 +54,7 @@ public class HudEditScreen extends Screen {
     private String query = "", notice = "";
     private long noticeUntil;
     private final Set<Integer> held = new HashSet<>();
-    private record Button(int x, int y, int w, int clipTop, int clipBottom, Runnable action) {
+    private record Button(int x, int y, int w, int clipTop, int clipBottom, String label,Runnable action) {
         boolean hit(double px, double py) {
             return px >= x && px < x+w && py >= Math.max(y,clipTop) && py < Math.min(y+ROW-1,clipBottom);
         }
@@ -55,18 +63,24 @@ public class HudEditScreen extends Screen {
     public HudEditScreen(Screen parent) {
         super(Text.literal("HUD"));
         this.parent = parent;
+
         elements = VantuzClient.MODULES.all().stream().filter(ModuleManager::isHudElement).toList();
         history = new HudHistory(elements);
         HudEditor.setOpen(true);
+        var stats=VantuzClient.MODULES.get(com.he.vantuz.module.render.StatisticsHud.class);
+        if(stats!=null) HudEditor.selected.add(stats);
     }
 
     @Override protected void init() {
         // Screen.resize calls init too. setOpen resets selection and clean preview.
         finishGesture();
         buttons.clear();
+        chrome.clear();
+        focused=client.isWindowFocused();
         if (!HudEditor.isOpen()) {
             HudEditor.setOpen(true);
             if (restoreStatisticsOwner!=null) {
+                history.saveIfChanged();
                 HudEditor.selected.add(restoreStatisticsOwner);
                 restoreStatisticsOwner=null;
                 inspecting=true;
@@ -78,7 +92,7 @@ public class HudEditScreen extends Screen {
 
     private void button(DrawContext c, int x, int y, int w, String label, boolean on, Runnable action) {
         if (y + ROW - 1 <= clipTop || y >= clipBottom) return;
-        Button b = new Button(x,y,w,clipTop,clipBottom,action);
+        Button b = new Button(x,y,w,clipTop,clipBottom,label,action);
         buttons.add(b);
         boolean over = b.hit(mx,my);
         Theme.rounded(c,x,y,w,ROW-1,Math.min(4,Theme.RADIUS),on ? Theme.alpha(Theme.ACCENT, over ? 65 : 38)
@@ -104,131 +118,220 @@ public class HudEditScreen extends Screen {
                 76,y+(ROW-1)/2,Theme.TEXT);
     }
 
-    @Override public void render(DrawContext c,int mouseX,int mouseY,float delta) {
-        HudPanel.Frame frame=panel.frame(width,height,collapsed);
-        widgetHelp="";
-        mx=mouseX-frame.x();
-        my=mouseY-frame.y();
-        buttons.clear();
-        UiFont.setScale(1f);
-        if (!HudEditor.previewOnly) {
-            c.fill(0,0,width,height,0x44000000);
-            HudEditor.renderGrid(c);
-        }
-        boolean covered=panelDrag!=null || frame.contains(mouseX,mouseY);
-        HudEditor.render(c,covered ? -100 : mouseX,mouseY,GuiMetrics.of(1f));
-        if (HudEditor.previewOnly) return;
-        HudEditor.renderGuides(c);
-
-        // DrawContext transforms scissor bounds with the same matrix as the local button rectangles.
-        var matrices=c.getMatrices();
-        matrices.pushMatrix();
-        try {
-            matrices.translate(frame.x(),frame.y());
-            drawPanel(c,frame,frame.grip(mouseX,mouseY));
-        } finally {
-            matrices.popMatrix();
-        }
-        String hint="";
-        if (System.currentTimeMillis()<noticeUntil) hint=notice;
-        else if (frame.collapsed() && !collapsed) hint="Увеличьте окно";
-        else if (covered && panelDrag==null && my<27) {
-            if (frame.collapsed()) hint="Развернуть панель · H";
-            else if (frame.grip(mouseX,mouseY)) hint="Перетащи панель за шапку";
-            else if (mx>=110) hint="Свернуть панель · H";
-        }
-        if (hint.isEmpty()) hint=widgetHelp;
-        if (!hint.isEmpty()) drawHint(c,frame,hint);
+    private Module selectedModule() {
+        return HudEditor.selected.size()==1 ? HudEditor.selected.iterator().next() : null;
     }
+    private static String display(Module m) {
+        if(m instanceof com.he.vantuz.module.render.StatisticsHud)return "Статистика";
+        if(m instanceof com.he.vantuz.module.extras.Nametags)return "NameTags";
+        return m==null?"":switch(m.name) {case "FpsWidget"->"FPS";case "TpsWidget"->"TPS";default->m.name.replace("Widget","");};
+    }
+    private HudBoardLayout board() {
+        int w=windowed?Math.max(1,(int)Math.round(width*.54)):width;
+        int h=windowed?Math.max(1,(int)Math.round(height*.54)):height;
+        return view.layout((width-w)/2,(height-h)/2,w,h,width,height);
+    }
+    private HudEditorChrome.Layout chromeShape() {
+        Module m=selectedModule();
+        HudBox b=m==null?null:HudBox.of(m);
+        return desktop.layout(width,height,client.getWindow().getScaleFactor(),collapsed,lensOpen&&m!=null,
+            b==null?174:b.w(),b==null?25:b.h());
+    }
+    private static HudPanel.Frame localPanel(HudEditorChrome.Layout ui) {
+        return new HudPanel.Frame(0,0,Math.round(ui.left().w()/ui.unit()),ui.logicalH(),ui.folded());
+    }
+    private void focusSelection() {
+        var b=board();var ui=chromeShape();var m=selectedModule();
+        HudBox box=m==null?null:HudBox.of(m);
+        if(box==null){
+            notifyUser("Имя привязано к игроку · используйте крупный вид");
+            lensOpen=true;return;
+        }
+        var bounds=new HudEditorChrome.Rect(b.x(),b.y(),b.w(),b.h());
+        var free=HudEditorChrome.free(bounds,List.of(ui.left(),ui.lens(),ui.bar()),(double)box.w()/Math.max(1,box.h()),4);
+        if(free.w()<12 || free.h()<12){
+            collapsed=true;ui=chromeShape();
+            free=HudEditorChrome.free(bounds,List.of(ui.left(),ui.lens(),ui.bar()),(double)box.w()/Math.max(1,box.h()),2);
+        }
+        view.focus(b,box.x(),box.y(),box.w(),box.h(),free.x(),free.y(),free.w(),free.h());
+    }
+    private void notifyUser(String message) {notice=message;noticeUntil=System.currentTimeMillis()+2200;}
 
-    private void drawHint(DrawContext c,HudPanel.Frame frame,String text) {
-        int left=frame.x(), right=width-left-frame.w();
-        int space=Math.max(left,right);
-        if (space<24) return;
-        String line=UiFont.SMALL.trim(textRenderer,text,space-18);
-        int w=UiFont.SMALL.width(textRenderer,line)+10;
-        int x=right>=left ? left+frame.w()+4 : left-4-w;
-        int y=Math.clamp(frame.y()+(frame.collapsed()?0:8),0,Math.max(0,height-ROW));
-        Theme.rounded(c,x,y,w,ROW,Math.min(4,Theme.RADIUS),Theme.alpha(Theme.BACKGROUND,249));
-        UiFont.SMALL.drawBaseline(c,textRenderer,line,x+5,UiFont.SMALL.baselineInBox(y,ROW),Theme.TEXT);
+    @Override public void render(DrawContext c,int mouseX,int mouseY,float delta) {
+        if(focused && !client.isWindowFocused()){
+            finishGesture();held.clear();typing=false;widgetKeyCapture=null;escape.release();
+        }
+        focused=client.isWindowFocused();
+        var board=board();var ui=chromeShape();var left=ui.left();
+        widgetHelp="";buttons.clear();chrome.clear();UiFont.setScale(1f);
+        mx=(int)Math.floor((mouseX-left.x())/ui.unit());my=(int)Math.floor((mouseY-left.y())/ui.unit());
+        if(HudEditor.previewOnly) {
+            HudMagnifier.watch(null);
+            HudEditor.render(c,mouseX,mouseY,GuiMetrics.of(1f));
+            return;
+        }
+        HudMagnifier.watch(lensOpen?selectedModule():null);
+        boolean covered=ui.left().has(mouseX,mouseY)||ui.lens().has(mouseX,mouseY)||ui.bar().has(mouseX,mouseY)||chromeDrag!=0;
+        double hx=board.inside(mouseX,mouseY)&&!covered?board.realX(mouseX):-9999;
+        double hy=board.inside(mouseX,mouseY)&&!covered?board.realY(mouseY):-9999;
+        HudWorldBackdrop.draw(c,board);
+        c.enableScissor(board.x(),board.y(),board.x()+board.w(),board.y()+board.h());
+        var pose=c.getMatrices();pose.pushMatrix();
+        try {
+            pose.translate((float)board.ox(),(float)board.oy());
+            pose.scale((float)board.scale(),(float)board.scale());
+            HudEditor.renderGrid(c,board.scale());HudEditor.render(c,hx,hy,GuiMetrics.of(1f));HudEditor.renderGuides(c);
+        } finally {pose.popMatrix();c.disableScissor();}
+        if(windowed)Theme.border(c,board.x(),board.y(),board.w(),board.h(),1,Theme.alpha(Theme.ACCENT,135));
+        drawLens(c,ui,mouseX,mouseY);
+        pose.pushMatrix();
+        try {
+            pose.translate((float)left.x(),(float)left.y());pose.scale(ui.unit(),ui.unit());
+            drawPanel(c,localPanel(ui),my>=0&&my<24&&mx>=0&&mx<119);
+        } finally {pose.popMatrix();}
+        var fold=new HudEditorChrome.Rect(left.right()-Math.round(30*ui.unit()),left.y(),
+            Math.round(30*ui.unit()),Math.round(24*ui.unit()));
+        chrome.add(new Control("fold",fold.x(),fold.y(),fold.w(),fold.h(),"Свернуть или раскрыть панель · H",this::togglePanel));
+        drawToolbar(c,ui,board,mouseX,mouseY);
+        String hint=System.currentTimeMillis()<noticeUntil?notice:widgetHelp;
+        for(var control:chrome)if(control.hit(mouseX,mouseY)){hint=control.hint;break;}
+        if(!hint.isBlank())drawHint(c,ui,hint,mouseX,mouseY);
+    }
+    private void chip(DrawContext c,String id,HudEditorChrome.Rect r,String label,String hint,
+                      boolean on,int mx,int my,Runnable action) {
+        var f=new Control(id,r.x(),r.y(),r.w(),r.h(),hint,action);chrome.add(f);
+        int radius=Math.max(2,r.h()/3);
+        if(on||f.hit(mx,my))Theme.rounded(c,r.x(),r.y(),r.w(),r.h(),radius,on?Theme.alpha(Theme.ACCENT,66):0x29FFFFFF);
+        if(on)Theme.border(c,r.x(),r.y(),r.w(),r.h(),radius,Theme.alpha(Theme.ACCENT,75));
+        var font=UiFont.SMALL_BOLD;
+        font.drawCenteredY(c,textRenderer,font.trim(textRenderer,label,Math.max(1,r.w()-2)),r.x()+r.w()/2,r.y()+r.h()/2,on?Theme.ACCENT:Theme.TEXT);
+    }
+    private void drawLens(DrawContext c,HudEditorChrome.Layout ui,int mx,int my) {
+        var r=ui.lens();var owner=selectedModule();if(r.w()<1||r.h()<1||owner==null)return;
+        float u=ui.unit();int p=Math.max(2,Math.round(6*u)),head=Math.min(r.h(),Math.max(15,Math.round(21*u)));
+        LiquidSurface.drawCompact(c,r.x(),r.y(),r.w(),r.h(),Math.min(head/2,Math.round(9*u)),.96f);
+        UiFont.setScale(u);
+        try {
+            String title=display(owner);
+            String state=HudMagnifier.status(owner);
+            int close=Math.min(head,r.w()),usable=Math.max(1,r.w()-close-2*p);
+            int sw=UiFont.SMALL.width(textRenderer,state);
+            if(sw>usable/2)sw=0;
+            int grip=Math.max(2,Math.round(3*u)),titleInset=grip*3;
+            for(int col=0;col<2;col++)for(int row=0;row<3;row++)
+                Theme.circle(c,r.x()+p+col*grip,r.y()+head*.5f+(row-1)*grip,Math.max(.7f,u*.7f),Theme.TEXT_DIM);
+            UiFont.SMALL_BOLD.drawBaseline(c,textRenderer,UiFont.SMALL_BOLD.trim(textRenderer,title,Math.max(1,usable-sw-p-titleInset)),
+                    r.x()+p+titleInset,UiFont.SMALL_BOLD.baselineInBox(r.y(),head),Theme.TEXT);
+            if(sw>0)UiFont.SMALL.drawBaseline(c,textRenderer,state,r.right()-close-sw-p,UiFont.SMALL.baselineInBox(r.y(),head),Theme.TEXT_DIM);
+            chip(c,"lensClose",new HudEditorChrome.Rect(r.right()-close,r.y(),close,head),"×","Скрыть крупный вид",false,mx,my,()->lensOpen=false);
+        }finally{UiFont.setScale(1f);}
+        int x=r.x()+p,y=r.y()+head,w=r.w()-2*p,h=r.bottom()-p-y;
+        if(!ui.compactLens()&&w>0&&h>0){
+            c.enableScissor(x,y,x+w,y+h);
+            try{HudMagnifier.draw(c,owner,x,y,w,h,1f);}finally{c.disableScissor();}
+        }
+    }
+    private void drawToolbar(DrawContext c,HudEditorChrome.Layout ui,HudBoardLayout board,int mx,int my) {
+        var r=ui.bar();float u=ui.unit();int pad=Math.max(1,Math.round(3*u));
+        LiquidSurface.drawCompact(c,r.x(),r.y(),r.w(),r.h(),Math.round(9*u),.97f);
+        boolean small=r.w()/u<365;
+        String[] ids={"fit","minus","zoom","plus","grid","window","preview","exit"};
+        String[] labels={small?"Всё":"Вписать","−",Math.round(board.scale()*100)+"%","+",small?"#":"Сетка",
+            windowed?(small?"Весь":"Развернуть"):(small?"Окно":"В окне"),small?"Вид P":"Просмотр P",small?"Выход":"Готово"};
+        String[] hints={"Вписать весь HUD","Отдалить холст","Вернуть масштаб 1:1","Приблизить холст","Показать сетку · G",
+            windowed?"Развернуть на весь экран":"Переключиться в оконный режим","Чистый просмотр · P. Вернуться: P, Esc или клик.","Завершить настройку HUD"};
+        Runnable[] actions={()->view.fit(),()->zoom(1/1.2),()->view.oneToOne(board()),()->zoom(1.2),HudEditor::toggleGrid,
+            ()->{finishGesture();windowed=!windowed;view.fit();},this::preview,this::close};
+        int[] parts=small?new int[]{26,17,34,17,22,44,40,40}:new int[]{57,24,46,24,54,75,77,47};
+        int total=0;for(int n:parts)total+=n;int advance=0,space=Math.max(1,r.w()-2*pad);
+        UiFont.setScale(u);
+        try{for(int i=0;i<ids.length;i++){
+            int x=r.x()+pad+space*advance/total;advance+=parts[i];
+            int w=Math.max(1,r.x()+pad+space*advance/total-x-1);
+            chip(c,ids[i],new HudEditorChrome.Rect(x,r.y()+pad,w,Math.max(1,r.h()-2*pad)),labels[i],hints[i],
+                i==7||i==4&&HudEditor.isGridVisible()||i==5&&windowed,mx,my,actions[i]);
+        }}finally{UiFont.setScale(1f);}
+    }
+    private void zoom(double factor){
+        var b=board();view.zoomAt(b,b.x()+b.w()*.5,b.y()+b.h()*.5,factor);
+    }
+    private void drawHint(DrawContext c,HudEditorChrome.Layout ui,String hint,int px,int py) {
+        if(chromeDrag!=0||panButton>=0||canvasButton>=0)return;
+        String line=UiFont.SMALL.trim(textRenderer,hint,Math.max(1,width-14));
+        int w=Math.min(width,UiFont.SMALL.width(textRenderer,line)+10),h=16;
+        int x=Math.clamp(px-w/2,0,Math.max(0,width-w)),y=py>height-36?Math.max(0,py-h-7):Math.min(height-h,py+13);
+        LiquidSurface.drawCompact(c,x,y,w,h,5,.98f);UiFont.SMALL.drawBaseline(c,textRenderer,line,x+5,UiFont.SMALL.baselineInBox(y,h),Theme.TEXT);
     }
 
     private void drawPanel(DrawContext c,HudPanel.Frame frame,boolean gripping) {
-        int w=frame.w(), h=frame.h();
-        if (frame.collapsed()) {
-            Theme.rounded(c,0,0,w,h,Math.min(4,Theme.RADIUS),Theme.alpha(Theme.BACKGROUND,249));
-            if (w>=4 && h==ROW-1) button(c,0,0,w,"HUD + H",true,this::togglePanel);
+        int w=frame.w(),h=frame.h();
+        LiquidSurface.drawCompact(c,0,0,w,h,Math.min(11,h/2),.965f);
+        gripHover.target(gripping||chromeDrag==1?1f:0f);
+        int color=Theme.mix(Theme.TEXT_DIM,Theme.ACCENT,gripHover.value());
+        Theme.rounded(c,6,6,14,14,4,Theme.ACCENT);
+        VantuzLogo.draw(c,6,6,14);
+        UiFont.NAME_BOLD.drawBaseline(c,textRenderer,"Vantuz",24,UiFont.NAME_BOLD.baselineInBox(3,20),Theme.TEXT);
+        UiFont.SMALL.drawBaseline(c,textRenderer,"HUD",65,UiFont.SMALL.baselineInBox(3,20),color);
+        int right=w-11;
+        Theme.rounded(c,right-3,12,7,1,0,color);
+        if(frame.collapsed()) {Theme.rounded(c,right,9,1,7,0,color);return;}
+        c.fill(8,25,w-8,26,Theme.alpha(Theme.TEXT_DIM,43));
+        if(navMenu||layoutMenu){
+            button(c,8,29,136,"‹  Виджеты",false,()->{layoutMenu=navMenu=false;});
+            if(navMenu&&parent instanceof ClickGuiScreen root){
+                int y=50;for(var entry:ClickGuiTabBar.Entry.values()) if(entry!=ClickGuiTabBar.Entry.HUD){
+                    button(c,8,y,136,entry.label,false,()->root.fromHud(entry));y+=ROW;
+                }
+            }else{
+                pair(c,50,"Слева",()->pack(false),"Справа",()->pack(true));
+                button(c,8,50+ROW,136,"Вернуть при входе",false,history::reset);
+                button(c,8,50+2*ROW,136,"Все позиции по умолч.",false,history::resetPositions);
+                pair(c,50+3*ROW,"Отменить",()->history.step(false),"Повторить",()->history.step(true));
+                if(parent instanceof ClickGuiScreen)button(c,8,50+4*ROW,136,"Разделы Vantuz  ›",false,()->{layoutMenu=false;navMenu=true;});
+            }
             return;
         }
-        int radius=Math.min(7,Theme.RADIUS);
-        Theme.rounded(c,3,3,w-6,h-6,radius,Theme.alpha(Theme.BACKGROUND,249));
-        Theme.border(c,3,3,w-6,h-6,radius,panelDrag!=null ? Theme.ACCENT : Theme.BORDER);
-        gripHover.target(gripping || panelDrag!=null ? 1f : 0f);
-        int grip=Theme.mix(Theme.TEXT_DIM,Theme.ACCENT,gripHover.value());
-        for (int col=0;col<2;col++) for (int row=0;row<3;row++)
-            Theme.circle(c,12+4*col,12+4*row,1,grip);
-        UiFont.SMALL_BOLD.drawCenteredY(c,textRenderer,"HUD",37,8+(ROW-1)/2,Theme.ACCENT);
-        button(c,58,8,50,"Сетка G",HudEditor.isGridVisible(),HudEditor::toggleGrid);
-        button(c,110,8,34,"− H",false,this::togglePanel);
-        if (inspecting && !HudEditor.selected.isEmpty()) inspector(c,h);
+        if(inspecting&&!HudEditor.selected.isEmpty()) inspector(c,h);
         else list(c,frame);
-        if (!inspecting) {
-            pair(c,h-80,"Слева",() -> pack(false),"Справа",() -> pack(true));
-            pair(c,h-62,"Исходная",history::reset,"Просмотр P",this::preview);
-        }
-        pair(c,h-44,"Отмена",() -> history.step(false),"Повтор",() -> history.step(true));
-        if (inspecting) button(c,8,h-26,136,"Готово  ·  Esc",true,this::backToList);
-        else {
-            String finish="Завершить настройку HUD";
-            if (UiFont.SMALL_BOLD.width(textRenderer,finish)>132) finish="Завершить  ·  Esc";
-            button(c,8,h-26,136,finish,true,this::close);
+        boolean loupe=lensOpen&&selectedModule()!=null;
+        if(inspecting) {
+            button(c,8,h-43,136,"Крупный вид  "+(loupe?"· Вкл":"+"),loupe,this::toggleLens);
+            button(c,8,h-24,136,"Готово  ·  К виджетам",true,this::backToList);
+        } else {
+            button(c,8,h-63,136,selectedModule()!=null?"Свойства · "+display(selectedModule()):
+                HudEditor.selected.isEmpty()?"Выбери виджет":"Выровнять группу",false,()->inspecting=!HudEditor.selected.isEmpty());
+            pair(c,h-44,"Раскладка",()->layoutMenu=true,"Крупный вид",this::toggleLens);
+            button(c,8,h-24,136,"Завершить  ·  Esc",false,this::close);
         }
     }
-
+    private void toggleLens(){
+        if(selectedModule()==null){notifyUser("Выберите один виджет в списке или на холсте");return;}
+        lensOpen=!lensOpen;
+    }
     private void list(DrawContext c,HudPanel.Frame frame) {
-        inspecting=false;
-        inspectOwner=null;
-        inspectCount=0;
-        button(c,8,29,136,query.isEmpty() && !typing ? "Поиск виджетов" :
-                        UiFont.SMALL_BOLD.tail(textRenderer,query+(typing?"|":""),132),
-                typing,() -> typing=true);
-        var filtered = elements.stream().filter(e -> e.name.toLowerCase(Locale.ROOT)
-                .contains(query.toLowerCase(Locale.ROOT))).toList();
-        int rows=frame.rows();
-        maxScroll = Math.max(0,filtered.size()-rows);
-        scroll = Math.clamp(scroll,0,maxScroll);
-        for (int i=0; i<rows && i+scroll<filtered.size(); i++) {
-            Module e=filtered.get(i+scroll);
-            int y=HudPanel.LIST_TOP+i*ROW;
-            boolean selected=HudEditor.selected.contains(e);
-            String label = switch (e.name) {
-                case "FpsWidget" -> "FPS";
-                case "TpsWidget" -> "TPS";
-                default -> e.name.replace("Widget","");
-            };
-            button(c,8,y,101,label,selected,() -> {
-                if (e instanceof com.he.vantuz.module.extras.Nametags) {
-                    OverheadSettingsLink.open(client);
-                    return;
-                }
-                if (HudBox.of(e)==null) { history.edit(e::toggle); return; }
-                if (!additive) HudEditor.selected.clear();
-                if (!HudEditor.selected.add(e)) HudEditor.selected.remove(e);
-                inspecting=!additive && !HudEditor.selected.isEmpty();
+        inspecting=false;inspectOwner=null;inspectCount=0;
+        button(c,8,29,136,query.isEmpty()&&!typing?"Поиск виджетов":
+            UiFont.SMALL_BOLD.tail(textRenderer,query+(typing?"|":""),132),typing,()->typing=true);
+        var filtered=elements.stream().filter(e->(display(e)+" "+e.name).toLowerCase(Locale.ROOT)
+            .contains(query.toLowerCase(Locale.ROOT))).toList();
+        UiFont.SMALL.drawBaseline(c,textRenderer,"Виджеты",9,UiFont.SMALL.baselineInBox(47,15),Theme.TEXT_DIM);
+        UiFont.SMALL.drawCenteredY(c,textRenderer,Integer.toString(filtered.size()),135,54,Theme.TEXT_DIM);
+        int top=63,bottom=frame.h()-65,rows=Math.max(0,(bottom-top)/ROW);
+        maxScroll=Math.max(0,filtered.size()-rows);scroll=Math.clamp(scroll,0,maxScroll);
+        for(int i=0;i<rows&&i+scroll<filtered.size();i++) {
+            Module e=filtered.get(i+scroll);int y=top+i*ROW;
+            button(c,8,y,103,display(e),HudEditor.selected.contains(e),()->{
+                if(!additive){HudEditor.selected.clear();HudEditor.selected.add(e);inspecting=true;}
+                else if(!HudEditor.selected.add(e))HudEditor.selected.remove(e);
             });
-            button(c,111,y,33,e.isEnabled()?"Вкл":"Выкл",e.isEnabled(),() -> history.edit(() -> {
-                e.toggle();
-                if (!e.isEnabled()) HudEditor.selected.remove(e);
-            }));
+            button(c,113,y,31,e.isEnabled()?"Вкл":"Выкл",e.isEnabled(),()->history.edit(e::toggle));
         }
-        if (maxScroll>0) {
-            int thumb = Math.max(8,rows*ROW*rows/filtered.size());
-            int y=HudPanel.LIST_TOP+(rows*ROW-thumb)*scroll/maxScroll;
-            c.fill(145,y,147,y+thumb,Theme.ACCENT);
+        if(rows>0 && my>=top && my<bottom && mx>=8 && mx<145)
+            widgetHelp="ЛКМ: свойства · Shift + клик: выбор группы";
+        if(maxScroll>0&&rows>0){
+            int span=rows*ROW,th=Math.max(7,span*rows/Math.max(1,filtered.size()));
+            int y=top+(span-th)*scroll/maxScroll;c.fill(146,y,147,y+th,Theme.ACCENT);
         }
-        if (HudEditor.selected.size()>1)
-            button(c,8,frame.h()-100,136,"Выровнять группу",true,() -> inspecting=true);
-        else title(c,frame.h()-100,"Shift + клик · группа");
     }
 
     /** These two MediaPlayer rows can change without changing the inspected module. */
@@ -292,10 +395,20 @@ public class HudEditScreen extends Screen {
             return y+5*ROW;
         }
         HudBox b=HudBox.of(owner);
-        if (b==null) return y;
+        title(c,y,display(owner));y+=ROW;
+        widgetHelp(y,"Сбросить вид, размер и положение только выбранного виджета.");
+        pair(c,y,"Приблизить",this::focusSelection,"Сбросить",()->history.resetSelected(owner));y+=ROW;
+        if(owner instanceof com.he.vantuz.module.extras.Nametags tags) {
+            title(c,y,"Подпись над игроком");y+=ROW;
+            button(c,8,y,136,"Вид: "+tags.nameplateMode.get(),true,()->history.edit(tags.nameplateMode::cycle));y+=ROW;
+            number(c,y,"Размер в игре %",tags.nameplateScale.get().intValue(),5,v->tags.nameplateScale.set((double)v));y+=ROW;
+            if(tags.nameplateMode.index()!=2){toggle(c,y,"Серверный суффикс",tags.serverSuffix);y+=ROW;}
+            button(c,8,y,136,"Все настройки подписи  ›",false,()->{
+                restoreStatisticsOwner=owner;OverheadSettingsLink.open(client);
+            });return y+ROW;
+        }
+        if(b==null)return y;
         HudAppearance style=b.style();
-        title(c,y,owner.name.replace("Widget",""));
-        y+=ROW;
         var centerKey=com.he.vantuz.gui.statistics.StatisticsCenterEntry.binding(owner);
         if (centerKey!=null) {
             widgetHelp(y,"Открывает экран статистики, не включая виджет.");
@@ -305,6 +418,10 @@ public class HudEditScreen extends Screen {
             });
             y+=ROW;
             keyOption(c,y,"Центр",centerKey);
+            y+=ROW;
+        }
+        if (owner instanceof com.he.vantuz.module.extras.TargetHUD target) {
+            button(c,8,y,136,"Вид: "+target.layout.get(),false,()->history.edit(()->b.resize(target.layout::cycle)));
             y+=ROW;
         }
         if (owner instanceof MediaPlayer player) {
@@ -317,7 +434,7 @@ public class HudEditScreen extends Screen {
                     owner.settings.get(regular?"Widget Scale":"Scale") instanceof NumberSetting n ? n : null;
             if (scale!=null) {
                 int factor=regular?100:1;
-                number(c,y,"Масштаб %",Math.round(scale.get().floatValue()*factor),5,
+                number(c,y,"Размер в игре %",Math.round(scale.get().floatValue()*factor),5,
                         v -> b.resize(() -> scale.set(v/(double)factor)));
                 y+=ROW;
             }
@@ -409,7 +526,7 @@ public class HudEditScreen extends Screen {
         layoutChoice(c,52,y,50,"Compact",player,b);
         layoutChoice(c,104,y,40,"Cover",player,b);
         y+=ROW;
-        number(c,y,"Масштаб %",player.mediaScale.get().intValue(),5,
+        number(c,y,"Размер в игре %",player.mediaScale.get().intValue(),5,
                 v -> b.resize(() -> player.mediaScale.set((double)v)));
         y+=ROW;
         if (rows.fit()>0) {
@@ -499,106 +616,104 @@ public class HudEditScreen extends Screen {
     }
 
     private void finishGesture() {
-        panelDrag=null;
-        if (canvasButton<0) return;
-        canvasButton=-1;
-        dragging=false;
-        HudEditor.release();
-        history.end();
+        chromeDrag=0;panButton=-1;
+        if(canvasButton<0)return;
+        canvasButton=-1;dragging=false;HudEditor.release();history.end();
     }
-
-    private void togglePanel() {
-        finishGesture();
-        buttons.clear();
-        typing=false;
-        collapsed=!collapsed;
-    }
-
+    private void togglePanel() {finishGesture();buttons.clear();chrome.clear();typing=false;collapsed=!collapsed;}
     private void backToList() {
-        finishGesture();
-        buttons.clear();
-        typing=inspecting=collapsed=false;
-        inspectOwner=null;
-        inspectCount=inspectScroll=inspectMax=0;
-        HudEditor.selected.clear();
-        // Keep the list's query/scroll and the same undo stack, including redo.
-        if (VantuzClient.CONFIG!=null) VantuzClient.CONFIG.save();
+        finishGesture();buttons.clear();typing=inspecting=collapsed=false;
+        layoutMenu=navMenu=false;inspectOwner=null;inspectCount=inspectScroll=inspectMax=0;
+        history.saveIfChanged();
     }
-
     private void preview() {
-        finishGesture();
-        buttons.clear();
-        HudEditor.previewOnly=!HudEditor.previewOnly;
+        finishGesture();typing=false;buttons.clear();chrome.clear();HudEditor.previewOnly=!HudEditor.previewOnly;
     }
-
+    private void startPan(Click click){panButton=click.button();panX=click.x();panY=click.y();}
     @Override public boolean mouseClicked(Click click,boolean doubled) {
-        if (escape.closing() || panelDrag!=null || canvasButton>=0) return true;
-        if (HudEditor.previewOnly) { preview(); return true; }
-        widgetKeyCapture=null;
-        typing=false;
-        additive=(click.modifiers() & GLFW_MOD_SHIFT)!=0;
-        // Recompute the footprint before consulting last frame's buttons: H or resize
-        // may already have exposed the canvas in the very same input batch.
-        HudPanel.Frame frame=panel.frame(width,height,collapsed);
-        if (frame.contains(click.x(),click.y())) {
-            if (click.button()!=GLFW_MOUSE_BUTTON_LEFT) return true;
-            if (frame.collapsed()) {
-                if (collapsed) togglePanel();
-                return true;
-            }
-            panelDrag=panel.grab(frame,click.x(),click.y());
-            if (panelDrag==null) for (Button b : buttons) {
-                if (b.hit(click.x()-frame.x(),click.y()-frame.y())) {
-                    buttons.clear();
-                    b.action.run();
-                    break;
-                }
+        if(escape.closing()||chromeDrag!=0||canvasButton>=0||panButton>=0)return true;
+        if(HudEditor.previewOnly){preview();return true;}
+        widgetKeyCapture=null;typing=false;additive=(click.modifiers()&GLFW_MOD_SHIFT)!=0;
+        double x=click.x(),y=click.y();int key=click.button();
+        var ui=chromeShape();var left=ui.left();var lens=ui.lens();var bar=ui.bar();
+        for(Control control:chrome)if(control.hit(x,y) && (control.id.equals("fold")?left.has(x,y):
+            control.id.equals("lensClose")?lens.has(x,y):bar.has(x,y))){
+            if(key==GLFW_MOUSE_BUTTON_LEFT){chrome.clear();control.action.run();}
+            return true;
+        }
+        if(bar.has(x,y))return true;
+        if(lens.has(x,y)) {
+            if(key==GLFW_MOUSE_BUTTON_LEFT&&y<lens.y()+Math.max(15,Math.round(21*ui.unit()))){
+                chromeDrag=2;gripX=x-lens.x();gripY=y-lens.y();
             }
             return true;
         }
-        buttons.clear();
-        history.begin();
-        canvasButton=click.button();
-        dragging=HudEditor.select(click.x(),click.y(),additive);
-        inspecting=!HudEditor.selected.isEmpty();
-        if (click.button()==GLFW_MOUSE_BUTTON_RIGHT) collapsed=false;
-        return true;
-    }
-
-    @Override public boolean mouseDragged(Click click,double dx,double dy) {
-        if (panelDrag!=null && click.button()==GLFW_MOUSE_BUTTON_LEFT)
-            panel.move(panelDrag,click.x(),click.y(),width,height);
-        else if (dragging && click.button()==canvasButton) HudEditor.drag(click.x(),click.y());
-        return true;
-    }
-
-    @Override public boolean mouseReleased(Click click) {
-        if (panelDrag!=null && click.button()==GLFW_MOUSE_BUTTON_LEFT) {
-            panel.move(panelDrag,click.x(),click.y(),width,height);
-            panelDrag=null;
-        } else if (canvasButton==click.button()) finishGesture();
-        return true;
-    }
-
-    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
-        if (panelDrag!=null || canvasButton>=0) return true;
-        HudPanel.Frame frame=panel.frame(width,height,collapsed);
-        if (HudEditor.previewOnly || !frame.contains(x,y)) return false;
-        if (!frame.collapsed()) {
-            int direction=(int)Math.signum(vertical);
-            double localY=y-frame.y();
-            if (inspecting && localY>=INSPECT_TOP && localY<frame.h()-FOOTER)
-                inspectScroll=Math.clamp(inspectScroll-direction*2*ROW,0,inspectMax);
-            else if (!inspecting)
-                scroll=Math.clamp(scroll-direction,0,maxScroll);
+        if(left.has(x,y)) {
+            if(key!=GLFW_MOUSE_BUTTON_LEFT)return true;
+            double lx=(x-left.x())/ui.unit(),ly=(y-left.y())/ui.unit();
+            if(ly<25){
+                if(lx>(left.w()/ui.unit())-30)togglePanel();
+                else {chromeDrag=1;gripX=x-left.x();gripY=y-left.y();}
+            } else if(!ui.folded()) for(Button b:buttons)if(b.hit(lx,ly)){buttons.clear();b.action.run();break;}
+            return true;
         }
+        var b=board();if(!b.inViewport(x,y))return false;
+        if(key==GLFW_MOUSE_BUTTON_MIDDLE){startPan(click);return true;}
+        if(key!=GLFW_MOUSE_BUTTON_LEFT&&key!=GLFW_MOUSE_BUTTON_RIGHT)return false;
+        if(!b.inside(x,y)){
+            if(key==GLFW_MOUSE_BUTTON_LEFT)startPan(click);
+            return true;
+        }
+        // Empty background is a camera gesture, not a selection change or an Undo operation.
+        var old=List.copyOf(HudEditor.selected);
+        boolean hit=HudEditor.select(b.realX(x),b.realY(y),additive);
+        if(!hit){
+            HudEditor.selected.addAll(old);if(key==GLFW_MOUSE_BUTTON_LEFT)startPan(click);return true;
+        }
+        history.begin();canvasButton=key;dragging=key==GLFW_MOUSE_BUTTON_LEFT;
+        inspecting=!HudEditor.selected.isEmpty();layoutMenu=navMenu=typing=false;
+        if(key==GLFW_MOUSE_BUTTON_RIGHT)collapsed=false;
+        buttons.clear();return true;
+    }
+    @Override public boolean mouseDragged(Click click,double dx,double dy) {
+        if(chromeDrag!=0&&click.button()==GLFW_MOUSE_BUTTON_LEFT){
+            desktop.move(chromeDrag==2,chromeShape(),width,click.x()-gripX,click.y()-gripY);return true;
+        }
+        if(click.button()==panButton){view.pan(board(),click.x()-panX,click.y()-panY);panX=click.x();panY=click.y();return true;}
+        if(dragging&&click.button()==canvasButton){
+            var b=board();HudEditor.drag(b.realX(click.x()),b.realY(click.y()));
+        }
+        return true;
+    }
+    @Override public boolean mouseReleased(Click click) {
+        if(chromeDrag!=0&&click.button()==GLFW_MOUSE_BUTTON_LEFT){
+            desktop.move(chromeDrag==2,chromeShape(),width,click.x()-gripX,click.y()-gripY);chromeDrag=0;
+        }else if(click.button()==panButton)panButton=-1;
+        else if(click.button()==canvasButton)finishGesture();
+        return true;
+    }
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        if(chromeDrag!=0||canvasButton>=0||panButton>=0||HudEditor.previewOnly)return true;
+        var ui=chromeShape();
+        if(ui.bar().has(x,y)||ui.lens().has(x,y))return true;
+        if(ui.left().has(x,y)){
+            int dir=(int)Math.signum(vertical);double ly=(y-ui.left().y())/ui.unit();
+            if(!ui.folded()&&!layoutMenu&&!navMenu){
+                if(inspecting&&ly>=INSPECT_TOP&&ly<ui.logicalH()-FOOTER)
+                    inspectScroll=Math.clamp(inspectScroll-dir*2*ROW,0,inspectMax);
+                else if(!inspecting)scroll=Math.clamp(scroll-dir,0,maxScroll);
+            }
+            return true;
+        }
+        var b=board();
+        if(b.inViewport(x,y)&&Double.isFinite(vertical))view.zoomAt(b,x,y,Math.pow(1.2,Math.clamp(vertical,-10,10)));
         return true;
     }
 
     @Override public boolean charTyped(CharInput input) {
-        if (typing && query.length()<36 && !input.asString().isBlank()) {
-            query+=input.asString();
-            scroll=0;
+        if (typing) {
+            String next=HudEditorChrome.appendSearch(query,input.asString());
+            if(!next.equals(query)){query=next;scroll=0;}
         }
         return true;
     }
@@ -616,7 +731,7 @@ public class HudEditScreen extends Screen {
             return true;
         }
         if (key==GLFW_KEY_ESCAPE) {
-            switch (escape.press(typing,HudEditor.previewOnly,inspecting)) {
+            switch (escape.press(typing,HudEditor.previewOnly,inspecting||navMenu||layoutMenu)) {
                 case BLUR -> typing=false;
                 case PREVIEW -> preview();
                 case LIST -> backToList();
@@ -637,7 +752,7 @@ public class HudEditScreen extends Screen {
         }
         if (first && key==GLFW_KEY_H) { togglePanel(); return true; }
         if (first && key==GLFW_KEY_P) { preview(); return true; }
-        if (panelDrag!=null || canvasButton>=0) return true;
+        if (chromeDrag!=0 || panButton>=0 || canvasButton>=0) return true;
         int dx=key==GLFW_KEY_LEFT?-1:key==GLFW_KEY_RIGHT?1:0;
         int dy=key==GLFW_KEY_UP?-1:key==GLFW_KEY_DOWN?1:0;
         if (dx!=0 || dy!=0) history.edit(() -> HudArrange.nudge(dx,dy));
@@ -662,12 +777,12 @@ public class HudEditScreen extends Screen {
 
     @Override public void removed() {
         finishGesture();
-        buttons.clear();
+        buttons.clear(); chrome.clear();
         held.clear();
         escape.release();
         widgetKeyCapture=null;
-        HudEditor.setOpen(false);
-        if (VantuzClient.CONFIG!=null) VantuzClient.CONFIG.save();
+        HudMagnifier.watch(null);HudEditor.setOpen(false);
+        history.saveIfChanged();
     }
 
     @Override public void close() { client.setScreen(parent); }

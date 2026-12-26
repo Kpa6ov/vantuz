@@ -11,7 +11,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 /** One chat box that sends the same line from every connected account. */
-public class MultiaccChatScreen extends Screen {
+public class MultiaccChatScreen extends VantuzGlassScreen {
     private final MultiSessionManager manager;
 
     private TextFieldWidget field;
@@ -40,8 +40,7 @@ public class MultiaccChatScreen extends Screen {
         int boxWidth = Math.min(400, width - 40);
         int boxX = (width - boxWidth) / 2;
         int boxY = height - 92;
-        context.fill(boxX, boxY, boxX + boxWidth, boxY + 64, Theme.BACKGROUND);
-        Theme.border(context, boxX, boxY, boxWidth, 64, Theme.BORDER);
+        glassWindow(context, boxX, boxY, boxWidth, 64, mouseX, mouseY, 1f);
         UiFont.TAB_BOLD.draw(context, textRenderer, "Chat from all accounts", boxX + 8, boxY + 8, Theme.TEXT);
         UiFont.SMALL.draw(context, textRenderer, "Enter sends from every connected account",
                 boxX + 8, boxY + 23, Theme.TEXT_DIM);

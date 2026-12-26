@@ -98,6 +98,8 @@ public final class HudLayouts {
                 JsonObject entry = root.getAsJsonObject(module.name);
                 JsonObject settings = entry.has("settings") && entry.get("settings").isJsonObject()
                         ? entry.getAsJsonObject("settings") : new JsonObject();
+                if (module instanceof com.he.vantuz.module.render.StatisticsHud stats
+                        && !settings.has(stats.layout.name)) stats.layout.set("Classic");
                 for (var field : HudHistory.fields(module)) {
                     if (settings.has(field.name)) field.fromJson(settings.get(field.name));
                 }

@@ -24,6 +24,9 @@ public final class StatisticsHudCheck {
     private static final Summary REFERENCE = new Summary(
             new Counts(1247,384,186,58,900,37,1000,264,100,21,5,96,0,0,
                     1600,213,1042,318,200,0,0,0,0,37), 12, 326 * 3_600_000L + 14 * 60_000L, true);
+    // Eight actual values from the approved HTML, supplied by a synthetic summary, not by the renderer.
+    private static final Summary MOCK = new Summary(
+            new Counts(110,64,127,43,0,9,0,0,0,0,0,406,0,0,1000,463,0,0,0,0,0,0,0,537),4,0,true);
     private static final Summary EMPTY = new Summary(
             new Counts(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0), 0, 0, true);
     private static final long BIG = Long.MAX_VALUE;
@@ -46,12 +49,23 @@ public final class StatisticsHudCheck {
                 "denominator overflow");
         require(Field.KD.value(WIDE).equals("9223372036854775807,00"), "large K/D rounded through double");
         require(Field.KILLS.value(WIDE).equals("9 223 372 036 854 775 807"), "lost digits");
-        var classic = measure(REFERENCE,CLASSIC,31,980,600,1);
-        require(classic.width() == 188 && classic.height() == 184, "classic CSS dimensions " + classic);
-        require(measure(REFERENCE,MINIMAL,31,980,600,1).height() == 114, "minimal");
-        require(measure(REFERENCE,HORIZONTAL,31,980,600,1).height() == 43, "horizontal");
-        require(measure(REFERENCE,HORIZONTAL,ALL,980,600,1).height() == 78, "wrapped");
-        require(measure(REFERENCE,CLASSIC,0,980,600,1).cells().size() == 1, "invalid saved mask");
+        final int mock = 831;
+        int[][] css = {{474,136},{748,79},{348,93}};
+        for (int mode = 0; mode < 3; mode++) {
+            var ref = measure(MOCK,mode,mock,960,505,2,1,12,false,false);
+            require(ref.width() == css[mode][0] && ref.height() == css[mode][1],"eight-field CSS mismatch: "+ref);
+            require(Math.abs(2*ref.widgetWidth()-css[mode][0]) <= 1 && Math.abs(2*ref.widgetHeight()-css[mode][1]) <= 1,
+                    "quantized reference box mismatch");
+            require(ref.cells().stream().map(Cell::value).toList().equals(java.util.List.of("110","64","1,72","127","4","74,71%","406","46,3%")),
+                    "genuine example values");
+            require(measure(WIDE,mode,mock,1920,1080,2,1,12,false,false).width()>ref.width(),"long values must grow the box");
+            var sequence = ref.cells().stream().map(Cell::field).toList();
+            require(sequence.equals(java.util.List.of(Field.KILLS,Field.DEATHS,Field.KD,Field.WINS,Field.STREAK,
+                    Field.WIN_RATE,Field.TOTEMS,Field.ACCURACY)),"order of eight sample fields");
+            require(ref.cells().getLast().row() == (mode==ROW ? 0 : 1),"reference row");
+            require(measure(REFERENCE,mode,0,980,600,1,1,12,false,true).scope().equals("Текущий сервер"),"server scope");
+        }
+        require(measure(REFERENCE,GRID,0,980,600,1,1,12,false,false).cells().size() == 1, "invalid saved mask");
         int cases = 0;
         for (int mode = 0; mode < 3; mode++) {
             for (int mask = 1; mask <= ALL; mask++) {
@@ -81,33 +95,44 @@ public final class StatisticsHudCheck {
     }
 
     private static void check(Summary sample, int mode, int mask, int width, int height, float scale) {
-        Plan p = measure(sample,mode,mask,width,height,scale);
+        int gui = width <= 480 ? 3 : width == 980 ? 1 : 2;
+        Plan p = measure(sample,mode,mask,width,height,gui,scale,12,true,false);
         require(p.cells().size() == Integer.bitCount(mask), "hidden row");
-        require(p.fit() > 0 && p.fit() <= 1 && Math.round(p.widgetWidth()*scale) <= width
+        require(p.widgetWidth()>0 && p.widgetHeight()>0 && Math.round(p.widgetWidth()*scale) <= width
                 && Math.round(p.widgetHeight()*scale) <= height, "screen overflow");
-        UiFont label = labelFont(mode);
-        int bits = 0, lastX = 0, lastY = -100;
+        require(p.scope().equals("Все аккаунты · 12 · неполно"), "scope label");
+        require(p.padding()+14+HEAD.width(null,TITLE)<p.scopeX() && p.scopeX()+LABEL.width(null,p.scope())<=p.width()-p.padding(),"header collision");
+        int bits = 0, lastX=0,lastY=-1;
+        int[] counts = new int[FIELDS.length];
+        int rows=0;
         for (Cell c : p.cells()) {
-            bits |= 1 << c.field().ordinal();
-            int rightLabel = c.labelX() + label.width(null,c.field().label);
-            int rightValue = c.valueX() + VALUE.width(null,c.value());
-            require(Math.max(rightLabel,rightValue) < p.width(), "truncated text");
-            require(c.labelY() >= label.capHeight() && c.valueY()+VALUE.descent() <= p.height(), "vertical overflow");
-            if (mode != MINIMAL) {
-                require(c.iconX() >= 0 && c.iconX()+ICON < c.labelX()
-                        && c.iconY() >= 0 && c.iconY()+ICON < p.height(), "icon collision");
+            int flag=1 << c.field().ordinal();
+            require((bits & flag)==0,"duplicated field"); bits |= flag;
+            counts[c.row()]++; rows=Math.max(rows,c.row()+1);
+            require(c.x()>=p.padding() && c.y()>p.headY()+15 && c.x()+c.w()<=p.width()-p.padding()
+                    && c.y()+c.h()<p.height(),"cell outside frame");
+            require(c.row()!=lastY || c.x()>=lastX,"overlapping cells");
+            require(c.row()>=lastY,"row order"); lastX=c.x()+c.w(); lastY=c.row();
+            require(c.label().isEmpty()==(mode==ICONS),"label visibility");
+            require(c.value().equals(c.field().value(sample)),"clipped/missing data");
+            if (!c.label().isEmpty()) {
+                require(c.labelX()>=c.x() && c.labelX()+LABEL.width(null,c.label())<c.x()+c.w(),"label clipping");
+                require(c.labelY()-LABEL.capHeight()>=c.y()-1 && c.labelY()+LABEL.descent()<=c.y()+c.h(),"label height");
             }
-            if (mode == HORIZONTAL) {
-                require(c.labelY() == lastY ? c.iconX() > lastX : c.labelY() >= lastY + 35, "wrap");
-                require(c.valueY() - VALUE.capHeight() > c.labelY() + label.descent(), "stacked text");
-            } else {
-                require(rightLabel + 21 <= c.valueX() && c.valueY() == c.labelY()
-                        && c.labelY() >= lastY + 20, "row collision or bad baseline");
+            UiFont.setScale(valueScale(mode));
+            try {
+                require(c.valueX()>=c.x() && c.valueX()+VALUE.width(null,c.value())<c.x()+c.w(),"value clipped");
+                require(c.valueY()-VALUE.capHeight()>=c.y()-1 && c.valueY()+VALUE.descent()<=c.y()+c.h()+1,"value height");
+                if(mode!=ICONS) require(c.valueY()-VALUE.capHeight()>c.labelY()+1,"stacked text collision");
+            } finally { UiFont.setScale(1); }
+            if (mode!=ROW) {
+                require(c.iconX()>=c.x() && c.iconX()+ICON<c.valueX() && c.iconY()>=c.y() && c.iconY()+ICON<=c.y()+c.h(),"icon collision");
+                if(mode==GRID) require(c.iconX()+ICON<c.labelX(),"icon/label collision");
             }
-            lastX = Math.max(rightLabel,rightValue);
-            lastY = c.labelY();
         }
         require(bits == mask, "changed mask");
+        require(counts[0]-counts[rows-1]<=1,"unbalanced rows");
+        for (int j=1;j<rows;j++) require(counts[j-1]>=counts[j] && counts[j]>0,"empty middle row");
     }
 
     private static void profile() throws Exception {
@@ -120,6 +145,20 @@ public final class StatisticsHudCheck {
             require(hud.mask() == 31 && !hud.isEnabled() && !hud.currentOnly.get()
                     && hud.bind.get() == GLFW.GLFW_KEY_UNKNOWN && hud.centerKey.get() == GLFW.GLFW_KEY_UNKNOWN,
                     "initial state");
+            require(hud.layout.get().equals("4 × 2") && hud.layout.toJson().getAsString().equals("Classic"),"default/absent field");
+            String[] ids={"Classic","Horizontal","Minimal"};
+            String[] display={"4 × 2","В один ряд","Иконки"};
+            require(Arrays.equals(hud.layout.modes(),display),"mode order visible");
+            for(int i=0;i<ids.length;i++){
+                for(String spelling:new String[]{ids[i],display[i]}){
+                    hud.layout.fromJson(new com.google.gson.JsonPrimitive(spelling));
+                    require(hud.layout.get().equals(display[i]) && hud.layout.displayValue().equals(display[i])
+                            && hud.layout.is(ids[i]) && hud.layout.index()==i && hud.layout.toJson().getAsString().equals(ids[i]),"mode migration "+spelling);
+                }
+                hud.layout.cycle();
+                require(hud.layout.get().equals(display[(i+1)%3]),"cycle mode");
+            }
+            hud.layout.set("garbage"); require(hud.layout.is("Classic"),"unknown mode");
             require(ModuleManager.isHudElement(hud) && ModuleManager.isHudElement(new HudStats()), "HUD grouping");
             VantuzClient.MODULES = new ModuleManager();
             VantuzClient.MODULES.all().add(hud);

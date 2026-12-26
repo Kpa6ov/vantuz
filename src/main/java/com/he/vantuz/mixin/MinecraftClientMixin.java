@@ -8,6 +8,7 @@ import com.he.vantuz.module.combat.MaceKiller;
 import com.he.vantuz.module.combat.ManualAttackGate;
 import com.he.vantuz.module.combat.NoMiss;
 import com.he.vantuz.module.combat.PerfectDelay;
+import com.he.vantuz.module.combat.SpearSwap;
 import com.he.vantuz.multi.MultiSessionManager;
 import com.he.vantuz.util.StallLogger;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
@@ -108,6 +109,18 @@ public class MinecraftClientMixin {
         return original.call(manager, pos, side);
     }
 
+    // While SpearSwap owns a held attack the trigger item is only a hand marker, like a spear
+    // in vanilla: holding LMB must not start mining the aimed block between spear stabs.
+    @Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
+    private void vantuz$spearSwapHoldBreaking(boolean breaking, CallbackInfo info) {
+        MinecraftClient client = (MinecraftClient) (Object) this;
+        if (!SpearSwap.ownsHold(client)) return;
+        if (breaking && client.interactionManager != null && client.interactionManager.isBreakingBlock()) {
+            client.interactionManager.cancelBlockBreaking();
+        }
+        info.cancel();
+    }
+
     @Inject(method = "handleInputEvents", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z", ordinal = 0))
     private void vantuz$perfectDelayBeforeUse(CallbackInfo info) {
@@ -141,6 +154,8 @@ public class MinecraftClientMixin {
         } finally {
             PerfectDelay.endHeldRepeat();
         }
+        // Vanilla may have started the next charge on this held repeat; adopt it for the next shot.
+        PerfectDelay.afterHeldUse();
     }
 
     @WrapOperation(method = "doItemUse", at = @At(value = "INVOKE",

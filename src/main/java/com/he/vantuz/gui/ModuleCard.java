@@ -23,7 +23,7 @@ final class ModuleCard {
     private int h;
     private int pad;
     private int headH;
-    private int panelRowsTop;
+    private int panelRowsTop, panelRowX, panelRowRight;
     boolean favorite;
     String query = "";
     private int starX, starY;
@@ -115,6 +115,8 @@ final class ModuleCard {
             cursor += row.height(metrics) + metrics.rowGap;
         }
         panelRowsTop = y;
+        panelRowX = rowX;
+        panelRowRight = rowX + rowW;
         return cursor - y;
     }
 
@@ -128,10 +130,10 @@ final class ModuleCard {
             if (group != null) {
                 int headerY = row.top() - groupHeaderHeight();
                 UiFont.SMALL_BOLD.draw(context, textRenderer, group,
-                        x + pad + m.dp(23), headerY + m.dp(2), Theme.TEXT_DIM);
-                context.fill(x + pad + m.dp(23)
+                        panelRowX, headerY + m.dp(2), Theme.TEXT_DIM);
+                context.fill(panelRowX
                                 + UiFont.SMALL_BOLD.width(textRenderer, group) + m.dp(6),
-                        headerY + m.dp(6), x + w - pad, headerY + m.dp(7),
+                        headerY + m.dp(6), panelRowRight, headerY + m.dp(7),
                         Theme.alpha(Theme.BORDER, 190));
             }
             row.render(context, mouseX, mouseY, textRenderer);

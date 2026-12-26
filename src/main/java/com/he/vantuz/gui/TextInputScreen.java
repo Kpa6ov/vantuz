@@ -12,7 +12,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 /** Edits a single-line string setting. */
-public class TextInputScreen extends Screen {
+public class TextInputScreen extends VantuzGlassScreen {
     private static final int W = 400;
     private static final int H = 132;
     private static final int BUTTON_W = 90;
@@ -78,7 +78,7 @@ public class TextInputScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         UiFont.setScale(1f);
         context.fill(0, 0, width, height, 0x6A000000);
-        Theme.panel(context, x, y, W, H, Theme.RADIUS + 2, Theme.BACKGROUND);
+        glassWindow(context, x, y, W, H, mouseX, mouseY, 1f);
 
         UiFont.TAB_BOLD.draw(context, textRenderer, title, x + 14, y + 10, Theme.TEXT);
         drawRight(context, "Esc", x + W - 14, y + 11, Theme.TEXT_DIM);

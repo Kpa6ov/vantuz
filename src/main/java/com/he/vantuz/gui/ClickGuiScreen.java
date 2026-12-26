@@ -36,7 +36,7 @@ import java.util.Map;
  * tabs, module cards, account/HUD tabs and a status bar. Chrome is laid out in
  * real GUI pixels so text stays native-size at every GUI scale.
  */
-public class ClickGuiScreen extends Screen {
+public class ClickGuiScreen extends VantuzGlassScreen {
     private static final int BASE_W = 980;
     private static final int BASE_H = 600;
 
@@ -67,6 +67,31 @@ public class ClickGuiScreen extends Screen {
     private final Anim[] navHover = new Anim[Category.values().length];
     private final Anim[] navActive = new Anim[Category.values().length];
     private final ClickGuiTabBar tabBar = new ClickGuiTabBar();
+    private final LiquidWindow liquidWindow = new LiquidWindow();
+    private final LiquidCatalog catalog = new LiquidCatalog();
+    private ClientChatScreen chatPage;
+    private final LiquidInspector inspector = new LiquidInspector();
+    private boolean appearanceOpen,homeOpen,previousFocus;
+    private int dataPage;
+    private final com.he.vantuz.gui.statistics.LiquidDataPages liquidData = new com.he.vantuz.gui.statistics.LiquidDataPages();
+    private int modalHitStart;
+    private final AppearancePane appearance = new AppearancePane(
+        () -> appearanceOpen=false, () -> activateTab(ClickGuiTabBar.Entry.CONFIGS), liquidWindow::reset);
+    private double fluidX,fluidW,fluidTargetX,fluidTargetW,fluidFromX,fluidFromW;
+    private long fluidAt;
+    private boolean fluidReady;
+    private final LiquidCatalog.Host catalogHost = new LiquidCatalog.Host(){
+        public List<Module> modules(){return VantuzClient.MODULES==null?List.of():VantuzClient.MODULES.all().stream().filter(ClickGuiScreen::clickGuiListed).toList();}
+        public Category category(){return category;}
+        public void categoryChanged(Category next){category=next;inspector.categoryChanged();rememberSelection();resetTooltip();}
+        public java.util.Set<String> favorites(){return favorites;}
+        public void star(Module mod){ClickGuiScreen.this.star(mod);}
+        public Module selected(){return inspector.module();}
+        public void select(Module mod,boolean pin){inspector.select(mod==null?null:card(mod),pin);panelModule=inspector.module();resetTooltip();}
+        public String account(){return activeAccountName();}
+        public void openChat(){cancelTransientInput();if(chatPage==null)chatPage=new ClientChatScreen(ClickGuiScreen.this);client.setScreen(chatPage);}
+        public void openTheme(){ClickGuiScreen.this.openTheme();}
+    };
     private final int[] tabAdvances = new int[ClickGuiTabBar.COUNT];
     private final Anim[] tabHover = new Anim[ClickGuiTabBar.COUNT];
     private final Anim[] tabActive = new Anim[ClickGuiTabBar.COUNT];
@@ -165,6 +190,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     protected void init() {
+        cancelTransientInput();
         // Old hit regions belong to the previous size or screen.
         hits.clear();
         searchRect = new Rect(0, 0, 0, 0);
@@ -178,64 +204,57 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void layout() {
-        // shortcut: no "enlarge window" fallback below s*guiScale 0.8; all accepted windows stay above it.
-        float fit = Math.min(1f, Math.min((width - 8) / (float) BASE_W,
-                (height - 8) / (float) BASE_H));
-        // User zoom rides on top of the fit factor but never exceeds the screen.
-        float scale = Math.min(fit, fit * Theme.uiScale);
-        ww = Math.max(2, Math.round(BASE_W * scale));
-        wh = Math.max(2, Math.round(BASE_H * scale));
-        wx = (width - ww) / 2;
-        wy = (height - wh) / 2;
-
-        m = GuiMetrics.of(scale);
-        UiFont.setScale(m.u);
-        float openT = Math.min(1f, (System.currentTimeMillis() - openedAt) / 150f);
-        openEase = 1f - (1f - openT) * (1f - openT) * (1f - openT);
-        wy += Math.round((1f - openEase) * m.dp(10));
-        titleH = m.titleH;
-        tabsH = m.tabsH;
-        statusH = m.statusH;
-        sideW = m.sideW;
-        statusY = wy + wh - statusH;
-        contentX = wx + sideW;
-        contentY = wy + titleH + tabsH;
-        contentW = ww - sideW;
-        contentH = statusY - contentY;
-        contentPad = m.pad + m.dp(2);
-        listTop = contentY + m.pad + m.sectionH;
-        listBottom = statusY;
-        actionBottom = listBottom;
+        var b=liquidWindow.layout(width,height,client.getWindow().getScaleFactor(),Theme.uiScale);
+        wx=b.x();wy=b.y();ww=b.w();wh=b.h();m=GuiMetrics.of(b.scale());UiFont.setScale(m.u);
+        int duration=LiquidAppearance.snapshot().animationMs();
+        float t=duration==0?1:Math.min(1f,(System.currentTimeMillis()-openedAt)/(float)duration);
+        openEase=1-(1-t)*(1-t)*(1-t);
+        titleH=b.atY(70)-wy;tabsH=statusH=0;sideW=b.left(catalog.collapsed())-wx;
+        statusY=wy+wh;contentX=wx;contentY=wy+titleH;contentW=ww;contentH=statusY-contentY;
+        contentPad=m.dp(30);listTop=contentY+m.dp(70);listBottom=statusY-m.dp(20);actionBottom=listBottom;
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        hits.clear();
-        layout();
-
-        context.fill(0, 0, width, height,
-                Theme.alpha(0x000000, Math.round(0xB4 * openEase)));
-        Theme.panel(context, wx, wy, ww, wh, m.radius(Theme.RADIUS + 4), Theme.BACKGROUND);
-
-        drawTitlebar(context, mouseX, mouseY);
-        drawSidebar(context, mouseX, mouseY);
-        drawTabs(context, mouseX, mouseY);
-        switch (tab) {
-            case MODULES -> drawModules(context, mouseX, mouseY);
-            case ACCOUNTS -> drawAccounts(context, mouseX, mouseY);
-            case HUD -> drawHudTab(context, mouseX, mouseY);
-            case CONFIGS -> drawProfilesPage(context, mouseX, mouseY);
-        }
-        drawStatusbar(context);
-        drawToast(context);
-        HudEditor.render(context, mouseX, mouseY, m);
-        drawSettingHint(context, mouseX, mouseY);
-        drawProfileOverlays(context, mouseX, mouseY);
-        UiFont.setScale(1f);
-        // The media player is not drawn here any more: its floating panel covered the
-        // GUI's own header, search field and tabs, which the user never asked for. The
-        // widget itself skips the HUD pass while this screen is open (see
-        // MediaPlayer.renderWidget), so the player only exists on world/container screens.
+    public void render(DrawContext context,int mouseX,int mouseY,float delta) {
+        hits.clear();modalHitStart=0;layout();
+        boolean focused=client!=null&&client.isWindowFocused();
+        if(previousFocus&&!focused)cancelTransientInput();
+        previousFocus=focused;
+        try {
+            LiquidSurface.Preview preview=null;
+            if(!appearanceOpen&&!homeOpen&&dataPage==0&&tab==Tab.MODULES)
+                preview=inspector.worldPreview(m,wx+m.dp(657),wy+titleH,wy+wh);
+            LiquidSurface.draw(context,wx,wy,ww,wh,m.radius(LiquidAppearance.snapshot().radius()),mouseX,mouseY,m.u,preview);
+            drawTitlebar(context,mouseX,mouseY);drawTabs(context,mouseX,mouseY);
+            if(appearanceOpen)appearance.render(context,textRenderer,wx,wy,m.u,mouseX,mouseY);
+            else if(homeOpen)drawLiquidHome(context,mouseX,mouseY);
+            else if(dataPage!=0)liquidData.draw(dataPage==2,context,textRenderer,wx,wy,m.u,mouseX,mouseY,this,()->{liquidData.leave();dataPage=0;});
+            else switch(tab) {
+                case MODULES -> drawLiquidModules(context,mouseX,mouseY);
+                case ACCOUNTS -> drawAccounts(context,mouseX,mouseY);
+                case CONFIGS -> drawProfilesPage(context,mouseX,mouseY);
+                case HUD -> drawHudTab(context,mouseX,mouseY);
+            }
+            int gx=wx+ww-m.dp(11),gy=wy+wh-m.dp(11);
+            for(int i=0;i<2;i++){int len=m.dp(i==0?12:6);for(int j=0;j<len;j++)context.fill(gx-j,gy-len+j,gx-j+1,gy-len+j+1,0x88FFFFFF);}
+            drawToast(context);
+            if(!appearanceOpen&&!homeOpen&&dataPage==0&&tab==Tab.MODULES){catalog.drawTooltip(context,textRenderer,mouseX,mouseY);drawSettingHint(context,mouseX,mouseY);}
+            if(!appearanceOpen&&!homeOpen&&dataPage==0&&tab==Tab.CONFIGS){modalHitStart=hits.size();drawProfileOverlays(context,mouseX,mouseY);}
+        }finally{UiFont.setScale(1f);}
+    }
+    private void cancelTransientInput(){
+        liquidWindow.cancel();catalog.cancelInput();catalog.clearHits();inspector.cancelInput();appearance.cancelCapture();
+        searchFocused=false;for(ModuleCard card:cards.values())card.mouseReleased();if(hudCard!=null)hudCard.mouseReleased();
+    }
+    @Override public void removed(){cancelTransientInput();liquidData.leave();super.removed();}
+    private void drawLiquidModules(DrawContext context,int mouseX,int mouseY){
+        catalog.render(context,textRenderer,m,wx,wy,ww,wh,mouseX,mouseY,catalogHost);
+        int px=wx+m.dp(657),py=wy+titleH,pw=wx+ww-px,ph=wy+wh-py;
+        panelModule=inspector.module();panelRect=new Rect(px,py,pw,ph);
+        var recentNames=catalog.recent().stream().map(mod->mod.name).toList();
+        inspector.draw(context,textRenderer,m,px,py,pw,ph,mouseX,mouseY,activeAccountName(),favorites,recentNames,name->{
+            for(Module mod:catalogHost.modules())if(mod.name.equals(name)){catalogHost.select(mod,false);break;}
+        });
     }
 
     /** Tooltip for the setting under the cursor, drawn last so nothing clips it. */
@@ -243,12 +262,9 @@ public class ClickGuiScreen extends Screen {
         if (tab != Tab.MODULES) {
             return;
         }
-        SettingHints.Hint hint = null;
+        SettingHints.Hint hint = inspector.hintAt(mouseX, mouseY);
         // Only the open module's rows live in the panel; rows of collapsed cards keep
         // stale rectangles from the last layout and used to answer for other modules.
-        if (panelModule != null) {
-            hint = card(panelModule).hintAt(mouseX, mouseY);
-        }
         if (hint == null) {
             return;
         }
@@ -274,7 +290,7 @@ public class ClickGuiScreen extends Screen {
         }
         boxX = Math.max(wx + m.dp(6), boxX);
         boxY = Math.max(wy + m.dp(6), boxY);
-        Theme.panel(context, boxX, boxY, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        LiquidSurface.drawCompact(context, boxX, boxY, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.opacity);
         UiFont.SMALL_BOLD.draw(context, textRenderer, hint.name(), boxX + pad, boxY + pad, Theme.ACCENT);
         int lineY = boxY + pad + lineH + m.dp(2);
         for (String line : lines) {
@@ -283,110 +299,35 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private void drawTitlebar(DrawContext context, int mouseX, int mouseY) {
-        context.fill(wx + 1, wy + titleH, wx + ww - 1, wy + titleH + 1, Theme.BORDER);
-        int titleBaseline = UiFont.BODY.baselineInBox(wy, titleH);
-
-        int logo = m.dp(24);
-        int logoX = wx + m.pad;
-        int logoY = wy + (titleH - logo) / 2;
-        Theme.rounded(context, logoX, logoY, logo, logo, m.radius(Theme.RADIUS - 2), Theme.ACCENT);
-        VantuzLogo.draw(context, logoX, logoY, logo);
-
-        int brandCap = Math.round(UiFont.TITLE_BOLD.capHeight());
-        int subtitleCap = Math.round(UiFont.BODY.capHeight());
-        int brandGap = m.dp(2);
-        int brandTop = wy + (titleH - (brandCap + brandGap + subtitleCap)) / 2;
-        int brandBaseline = brandTop + brandCap;
-        int subtitleBaseline = brandBaseline + brandGap + subtitleCap;
-        int brandX = logoX + logo + m.dp(10);
-        String subtitleText = m.u >= 0.9f
-                ? "v" + VERSION + " · Fabric 1.21.11 · " + Theme.preset.label
-                : "v" + VERSION + " · " + Theme.preset.label;
-        int brandW = Math.max(UiFont.TITLE_BOLD.width(textRenderer, "Vantuz"),
-                UiFont.BODY.width(textRenderer, subtitleText));
-        brandW = GuiMetrics.clamp(brandW, m.dp(58), m.dp(230));
-
-        int closeW = m.dp(12);
-        int closeX = wx + ww - m.pad - closeW;
-        int closeY = wy + (titleH - closeW) / 2;
-        boolean closeHover = inside(mouseX, mouseY, closeX, closeY, closeW, closeW);
-        UiFont.CLOSE.drawCenteredY(context, textRenderer, "×", closeX + closeW / 2,
-                closeY + closeW / 2, closeHover ? Theme.TEXT : Theme.TEXT_DIM);
-        hits.add(new Hit(new Rect(closeX, closeY, closeW, closeW), this::close));
-
-        int rightCursor = closeX - m.dp(10);
-        if (ww >= m.dp(520)) {
-            String closeHint = "закрыть";
-            int closeHintW = UiFont.BODY.width(textRenderer, closeHint);
-            UiFont.BODY.drawRightBaseline(context, textRenderer, closeHint, rightCursor,
-                    titleBaseline, Theme.TEXT_DIM);
-            rightCursor -= closeHintW + m.dp(10);
-        }
-
-        String key = "RShift";
-        int keyW = UiFont.BODY.width(textRenderer, key) + m.dp(8);
-        int keyH = m.dp(16);
-        int keyX = rightCursor - keyW;
-        int keyY = wy + (titleH - keyH) / 2;
-        Theme.rounded(context, keyX, keyY, keyW, keyH, m.radius(2), Theme.SURFACE);
-        Theme.border(context, keyX, keyY, keyW, keyH, m.radius(2), Theme.BORDER);
-        context.fill(keyX + 1, keyY + keyH - 2, keyX + keyW - 1, keyY + keyH - 1, Theme.BORDER);
-        UiFont.BODY.drawBaseline(context, textRenderer, key, keyX + m.dp(4),
-                titleBaseline, Theme.TEXT_DIM);
-        rightCursor = keyX - m.dp(10);
-
-        int searchX = brandX + brandW + m.dp(28);
-        int searchY = wy + (titleH - m.searchH) / 2;
-        int searchW = Math.min(m.dp(300), rightCursor - searchX - m.dp(44));
-        if (searchW < m.dp(64)) {
-            searchW = Math.max(m.dp(44), rightCursor - searchX);
-            searchX = Math.max(brandX + Math.min(m.dp(48), brandW), rightCursor - searchW);
-        }
-        searchW = Math.max(m.dp(40), Math.min(searchW, wx + ww - m.pad - searchX));
-        searchRect = new Rect(searchX, searchY, searchW, m.searchH);
-        HudEditor.drawButton(context, textRenderer, m, searchRect.x() + searchRect.w() + m.dp(6), searchRect.y(), m.dp(38), searchRect.h(), mouseX, mouseY);
-
-        int brandMax = Math.max(m.dp(40), searchX - brandX - m.dp(6));
-        String brand = UiFont.TITLE_BOLD.trim(textRenderer, "Vantuz", brandMax);
-        UiFont.TITLE_BOLD.drawBaseline(context, textRenderer, brand, brandX, brandBaseline, Theme.TEXT);
-        String subtitle = UiFont.BODY.trim(textRenderer, subtitleText, brandMax);
-        int subtitleW = UiFont.BODY.width(textRenderer, subtitle);
-        int subtitleTop = subtitleBaseline - subtitleCap;
-        int subtitleH = Math.round(UiFont.BODY.lineHeight());
-        boolean subtitleHover = inside(mouseX, mouseY, brandX, subtitleTop, subtitleW, subtitleH);
-        UiFont.BODY.drawBaseline(context, textRenderer, subtitle, brandX, subtitleBaseline,
-                subtitleHover ? Theme.TEXT : Theme.TEXT_DIM);
-        hits.add(new Hit(new Rect(brandX, subtitleTop, subtitleW, subtitleH), this::openTheme));
-
-        int searchBorder = searchFocused ? Theme.ACCENT : Theme.BORDER;
-        Theme.rounded(context, searchX, searchY, searchW, m.searchH,
-                m.radius(Theme.RADIUS - 2), searchBorder);
-        Theme.rounded(context, searchX + 1, searchY + 1, searchW - 2, m.searchH - 2,
-                m.radius(Theme.RADIUS - 3), Theme.SURFACE);
-
-        int iconX = searchX + m.dp(10);
-        int iconY = searchY + m.searchH / 2 - m.dp(3);
-        Theme.circle(context, iconX + 3 * m.u, iconY + 3 * m.u, 3.4f * m.u, Theme.TEXT_DIM);
-        Theme.circle(context, iconX + 3 * m.u, iconY + 3 * m.u, 2.2f * m.u, Theme.SURFACE);
-        context.fill(iconX + m.dp(5), iconY + m.dp(6), iconX + m.dp(8), iconY + m.dp(7), Theme.TEXT_DIM);
-        context.fill(iconX + m.dp(6), iconY + m.dp(5), iconX + m.dp(7), iconY + m.dp(6), Theme.TEXT_DIM);
-
-        int textX = searchX + m.dp(30);
-        int textMax = Math.max(m.dp(10), searchW - (textX - searchX) - m.dp(8));
-        int searchBaseline = UiFont.TAB.baselineInBox(searchY, m.searchH);
-        String visible = searchText.isEmpty() ? "Поиск модулей..." : UiFont.TAB.tail(textRenderer, searchText, textMax);
-        int textColor = searchText.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT;
-        UiFont.TAB.drawBaseline(context, textRenderer, visible, textX, searchBaseline, textColor);
-        if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0) {
-            int caretX = textX + UiFont.TAB.width(textRenderer, visible) + 1;
-            caretX = Math.min(caretX, searchX + searchW - m.dp(4));
-            int caretTop = Math.round(searchBaseline - UiFont.TAB.ascent());
-            int caretBottom = Math.round(searchBaseline + UiFont.TAB.descent());
-            context.fill(caretX, caretTop, caretX + 1, caretBottom, Theme.ACCENT);
-        }
-        hits.add(new Hit(searchRect, () -> searchFocused = true));
-
+    /** Shared Liquid wordmark; actual mod version, on the same baseline as the brand. */
+    static void drawLiquidBrand(DrawContext c, TextRenderer tr, GuiMetrics m, int panelX, int panelY) {
+        int logo=m.dp(34),lx=panelX+m.dp(23),ly=panelY+m.dp(18),bx=panelX+m.dp(67);
+        Theme.rounded(c,lx,ly,logo,logo,m.radius(12),Theme.ACCENT);
+        VantuzLogo.draw(c,lx,ly,logo);
+        int baseline=UiFont.LIQUID_BRAND.baselineInBox(panelY+m.dp(13),m.dp(44));
+        int nameWidth=UiFont.LIQUID_BRAND.width(tr,"Vantuz");
+        UiFont.LIQUID_BRAND.drawBaseline(c,tr,"Vantuz",bx,baseline,Theme.TEXT);
+        int vx=bx+nameWidth+m.dp(10),room=Math.max(0,panelX+m.dp(187)-vx);
+        if(room>0) UiFont.BODY.drawBaseline(c,tr,UiFont.BODY.trim(tr,VERSION,room),vx,baseline,LiquidControls.DIM);
+    }
+    private void drawTitlebar(DrawContext context,int mx,int my){
+        context.fill(wx+1,wy+titleH-1,wx+ww-1,wy+titleH,0x25E4F2FF);
+        drawLiquidBrand(context,textRenderer,m,wx,wy);
+        hits.add(new Hit(new Rect(wx+m.dp(23),wy+m.dp(13),m.dp(164),m.dp(44)),()->{cancelTransientInput();resetProfileOverlays();liquidData.leave();dataPage=0;appearanceOpen=false;homeOpen=true;}));
+        int top=wy+m.dp(19),h=m.dp(32),w=m.dp(32);
+        String lightIcon=switch(LiquidAppearance.light()){case 1->"\uE430";case 2->"\uE51C";default->"\uE1C6";};
+        headerIcon(context,mx,my,wx+m.dp(839),top,w,h,lightIcon,false,()->LiquidAppearance.setLight((LiquidAppearance.light()+1)%3));
+        headerIcon(context,mx,my,wx+m.dp(875),top,w,h,"\uE429",appearanceOpen,this::openTheme);
+        int divider=wx+m.dp(917);
+        context.fill(divider,wy+m.dp(24),divider+Math.max(1,m.dp(1)),wy+m.dp(46),0x25E4F2FF);
+        headerIcon(context,mx,my,wx+m.dp(928),top,w,h,"\uE5CD",false,this::close);
+    }
+    private void headerIcon(DrawContext c,int mx,int my,int x,int y,int w,int h,String icon,boolean active,Runnable action){
+        boolean hover=inside(mx,my,x,y,w,h);
+        if(active){Theme.pill(c,x,y,w,h,Theme.alpha(Theme.ACCENT,40));Theme.border(c,x,y,w,h,h/2,Theme.alpha(Theme.ACCENT,76));}
+        else if(hover)Theme.rounded(c,x,y,w,h,h/2,0x20FFFFFF);
+        UiFont.CROSS_ICON.drawCenteredY(c,textRenderer,icon,x+w/2,y+h/2,active?Theme.ACCENT:hover?Theme.TEXT:LiquidControls.DIM);
+        hits.add(new Hit(new Rect(x,y,w,h),action));
     }
 
     private void drawSidebar(DrawContext context, int mouseX, int mouseY) {
@@ -534,70 +475,45 @@ public class ClickGuiScreen extends Screen {
                 m.navH, m.radius(1), Theme.ACCENT);
     }
 
-    private void drawTabs(DrawContext context, int mouseX, int mouseY) {
-        context.fill(contentX, wy + titleH + tabsH, wx + ww, wy + titleH + tabsH + 1, Theme.BORDER);
-
-        int tabY = wy + titleH + (tabsH - m.tabH) / 2;
-        int tabBaseline = UiFont.TAB.baselineInBox(tabY, m.tabH);
-        for (int i = 0; i < tabAdvances.length; i++) {
-            tabAdvances[i] = UiFont.TAB.width(textRenderer, ClickGuiTabBar.entry(i).label);
+    private void drawTabs(DrawContext c,int mx,int my){
+        int y=wy+m.dp(17),h=m.dp(36);
+        for(int i=0;i<tabAdvances.length;i++)tabAdvances[i]=UiFont.LIQUID_NAV.width(textRenderer,ClickGuiTabBar.entry(i).label)+m.dp(21);
+        tabBar.layoutLiquid(wx+m.dp(191),wx+m.dp(766),y,h,tabAdvances);
+        int active=-1;
+        if(!appearanceOpen&&!homeOpen)for(int i=0;i<tabAdvances.length;i++){var e=ClickGuiTabBar.entry(i);if(dataPage==1?e==ClickGuiTabBar.Entry.STATISTICS:dataPage==2?e==ClickGuiTabBar.Entry.GALLERY:e.page==tab)active=i;}
+        if(active>=0){
+            int tx=tabBar.x(active),tw=tabBar.width(active);
+            if(!fluidReady){fluidX=fluidFromX=fluidTargetX=tx;fluidW=fluidFromW=fluidTargetW=tw;fluidAt=System.nanoTime();fluidReady=true;}
+            if(tx!=fluidTargetX||tw!=fluidTargetW){fluidFromX=fluidX;fluidFromW=fluidW;fluidTargetX=tx;fluidTargetW=tw;fluidAt=System.nanoTime();}
+            int duration=LiquidAppearance.snapshot().animationMs();
+            double t=duration==0?1:Math.min(1,(System.nanoTime()-fluidAt)/(duration*1_000_000d));t=1-Math.pow(1-t,3);
+            fluidX=fluidFromX+(fluidTargetX-fluidFromX)*t;fluidW=fluidFromW+(fluidTargetW-fluidFromW)*t;
+            int fx=(int)Math.round(fluidX),fw=Math.max(2,(int)Math.round(fluidW/2)*2);
+            Theme.pill(c,fx,y,fw,h,Theme.alpha(Theme.ACCENT,40));Theme.border(c,fx,y,fw,h,h/2,Theme.alpha(Theme.ACCENT,76));
         }
-        tabBar.layout(contentX + contentPad, contentX + contentW - contentPad, tabY, m.tabH,
-                m.dp(9), m.dp(4), tabAdvances);
-        for (int index = 0; index < tabAdvances.length; index++) {
-            ClickGuiTabBar.Entry value = ClickGuiTabBar.entry(index);
-            int cursor = tabBar.x(index), tabW = tabBar.width(index);
-            boolean active = value.page == tab;
-            boolean hovered = tabBar.contains(index, mouseX, mouseY);
-            tabHover[index].target(hovered ? 1f : 0f);
-            tabActive[index].target(active ? 1f : 0f);
-            float hv = tabHover[index].value();
-            float av = tabActive[index].value();
-            if (av > 0.001f) {
-                Theme.rounded(context, cursor, tabY, tabW, m.tabH,
-                        m.radius(Theme.RADIUS - 2),
-                        Theme.alpha(Theme.SURFACE_ALT, Math.round(255f * av)));
-            }
-            if (hv > 0.001f && av < 0.999f) {
-                int baseAlpha = (Theme.MODULE_HOVER >>> 24) & 0xFF;
-                Theme.rounded(context, cursor, tabY, tabW, m.tabH,
-                        m.radius(Theme.RADIUS - 2),
-                        Theme.alpha(Theme.MODULE_HOVER,
-                                Math.round(baseAlpha * hv * (1f - av))));
-            }
-            String label = UiFont.TAB.trim(textRenderer, value.label, tabW);
-            UiFont.TAB.drawCenteredBaseline(context, textRenderer, label,
-                    cursor + tabW / 2, tabBaseline,
-                    Theme.mix(Theme.TEXT_DIM, Theme.TEXT, Math.max(av, hv * 0.25f)));
-            hits.add(new Hit(new Rect(cursor, tabY, tabW, m.tabH), () -> activateTab(value)));
-        }
-
-        String hint = switch (tab) {
-            case MODULES -> "ЛКМ — включить · ПКМ — настройки";
-            case ACCOUNTS -> "ЛКМ — действия с аккаунтом";
-            case CONFIGS -> "ЛКМ — применить · ПКМ — меню";
-            case HUD -> "Настройки HUD и превью";
-        };
-        int hintRoom = tabBar.hintRoom(m.dp(8));
-        if (UiFont.BODY.width(textRenderer, hint) > hintRoom) {
-            hint = switch (tab) {
-                case MODULES, CONFIGS -> "ЛКМ · ПКМ";
-                default -> "";
-            };
-        }
-        if (!hint.isEmpty() && UiFont.BODY.width(textRenderer, hint) <= hintRoom) {
-            UiFont.BODY.drawRightBaseline(context, textRenderer, hint, contentX + contentW - contentPad,
-                    tabBaseline, Theme.TEXT_DIM);
+        for(int i=0;i<tabAdvances.length;i++){
+            int x=tabBar.x(i),w=tabBar.width(i);boolean hover=tabBar.contains(i,mx,my);
+            if(hover&&i!=active)Theme.pill(c,x,y,w,h,0x16FFFFFF);
+            int color=i==active?Theme.ACCENT:LiquidControls.DIM,ic=m.dp(16),gap=m.dp(6);
+            String label=UiFont.LIQUID_NAV.trim(textRenderer,ClickGuiTabBar.entry(i).label,Math.max(1,w-ic-gap-m.dp(4)));
+            int text=UiFont.LIQUID_NAV.width(textRenderer,label),start=x+(w-ic-gap-text)/2;
+            if(w>ic+gap)UiFont.ICONS.drawCenteredY(c,textRenderer,ClickGuiTabBar.entry(i).icon,start+ic/2,y+h/2,color);
+            UiFont.LIQUID_NAV.drawBaseline(c,textRenderer,label,start+ic+gap,UiFont.LIQUID_NAV.baselineInBox(y,h),color);
+            ClickGuiTabBar.Entry entry=ClickGuiTabBar.entry(i);
+            hits.add(new Hit(new Rect(x,y,w,h),()->activateTab(entry)));
         }
     }
 
     private void activateTab(ClickGuiTabBar.Entry entry) {
         if (client == null || client.currentScreen != this) return;
         Theme.uiSound();
+        cancelTransientInput();appearanceOpen=false;homeOpen=false;resetProfileOverlays();liquidData.leave();dataPage=0;
         if (entry == ClickGuiTabBar.Entry.STATISTICS) {
-            StatisticsCenterEntry.open(client, this);
+            dataPage=1;
         } else if (entry == ClickGuiTabBar.Entry.GALLERY) {
-            GalleryRuntime.open(this, null);
+            dataPage=2;
+        } else if(entry==ClickGuiTabBar.Entry.HUD){
+            HudEditor.setOpen(false);client.setScreen(new HudEditScreen(this));
         } else {
             tab = entry.page;
             rememberSelection();
@@ -606,6 +522,9 @@ public class ClickGuiScreen extends Screen {
             resetTooltip();
         }
     }
+
+    LiquidWindow hudWindow(){return liquidWindow;}
+    void fromHud(ClickGuiTabBar.Entry dest){if(client!=null){client.setScreen(this);activateTab(dest);}}
 
     /**
      * Right-hand column: settings of the opened module, or a hint for the hovered
@@ -722,13 +641,13 @@ public class ClickGuiScreen extends Screen {
     private static final int PROFILE_COLUMNS = 3;
     /** Fixed card height; the width is derived from the work area so exactly three fit. */
     private static final int PROFILE_CARD_H = 110;
-    private static final int PROFILE_GAP = 10;
+    private static final int PROFILE_GAP = 16;
     /** Breathing room between the "БОЕВЫЕ" and "HUD" sections. */
     private static final int PROFILE_SECTION_GAP = 14;
     /** Square slot for a profile thumbnail/icon in the card's left column. */
     private static final int PROFILE_THUMB = 46;
     private static final int PROFILE_CARD_PAD = 12;
-    private static final int PROFILE_CARD_FILL = 0xCC15171D;
+    private static final int PROFILE_CARD_FILL = 0x430C1827;
     private static final int PROFILE_CARD_BORDER = 0x22FFFFFF;
     /** Material Icons "person" glyph: the placeholder in the thumbnail slot. */
     private static final String PROFILE_ICON = "\uE7FD";
@@ -757,11 +676,13 @@ public class ClickGuiScreen extends Screen {
     private void drawProfilesPage(DrawContext context, int mouseX, int mouseY) {
         profileCards.clear();
         profileCreateCards.clear();
+        listTop=wy+m.dp(144); listBottom=wy+wh-m.dp(14); actionBottom=listBottom;
         profileGridClipTop = listTop;
         profileGridClipBottom = listBottom;
         ProfileService profiles = ProfileService.INSTANCE;
         List<ProfileService.ProfileInfo> infos = profiles == null ? List.of() : profiles.profileInfos();
-        drawSection(context, "КОНФИГИ", profilesWord(infos.size()));
+        liquidPages(context,mouseX,mouseY,0,wy+titleH,wy+wh).title("Конфиги",profilesWord(infos.size()),
+                ()->activateTab(ClickGuiTabBar.Entry.MODULES));
         if (profiles == null) {
             UiFont.BODY.drawBaseline(context, textRenderer, "Сервис профилей не найден",
                     contentX + contentPad + m.dp(4),
@@ -775,14 +696,15 @@ public class ClickGuiScreen extends Screen {
 
         int gap = m.dp(PROFILE_GAP);
         int cardH = m.dp(PROFILE_CARD_H);
-        int innerW = Math.max(1, contentW - 2 * contentPad);
+        int innerW = Math.max(1, ww - 2 * m.dp(30));
         // Exactly three cards per row: the width is the work area minus the two
         // gaps, split three ways, so no ragged fourth column can ever appear.
         int cardW = Math.max(1, (innerW - (PROFILE_COLUMNS - 1) * gap) / PROFILE_COLUMNS);
         int gridW = PROFILE_COLUMNS * cardW + (PROFILE_COLUMNS - 1) * gap;
-        int gridX = contentX + contentPad + Math.max(0, (innerW - gridW) / 2);
+        int gridX = wx + m.dp(30) + Math.max(0, (innerW - gridW) / 2);
         int viewH = listBottom - listTop;
-        int totalH = m.dp(2) + profileSectionHeight(combat, cardH, gap)
+        int styleH=m.dp(LiquidPages.styleEnd(LiquidAppearance.savedCount())-144);
+        int totalH = styleH + m.dp(2) + profileSectionHeight(combat, cardH, gap)
                 + profileSectionHeight(hud, cardH, gap) + 2 * m.dp(PROFILE_SECTION_GAP)
                 + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
         maxScroll = Math.max(0, totalH - viewH);
@@ -790,8 +712,10 @@ public class ClickGuiScreen extends Screen {
         scrollPx = smoothScroll();
 
         boolean pageHovered = inside(mouseX, mouseY, contentX, listTop, contentW, viewH);
-        int cursorY = listTop + m.dp(2) - scrollPx;
+        int cursorY = listTop + styleH + m.dp(2) - scrollPx;
         context.enableScissor(contentX + 1, listTop, wx + ww - 1, listBottom);
+        liquidPages(context,mouseX,mouseY,scrollPx,listTop,listBottom).styles(
+                ()->VantuzClient.CONFIG!=null && VantuzClient.CONFIG.saveAppearance(),this::showToast);
         cursorY = drawProfileSection(context, ProfileService.Kind.COMBAT, "БОЕВЫЕ", combat,
                 cursorY, gridX, cardW, gap, cardH, 0, mouseX, mouseY, pageHovered);
         cursorY = drawProfileSection(context, ProfileService.Kind.HUD, "HUD", hud,
@@ -1130,7 +1054,7 @@ public class ClickGuiScreen extends Screen {
         int x = GuiMetrics.clamp(profileMenuX, wx + m.dp(8), wx + ww - m.dp(8) - width);
         int y = GuiMetrics.clamp(profileMenuY, wy + titleH + tabsH,
                 statusY - m.dp(8) - boxH);
-        Theme.panel(context, x, y, width, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        LiquidSurface.drawCompact(context, x, y, width, boxH, m.radius(Theme.RADIUS - 2), Theme.opacity);
         int itemY = y + pad;
         for (int index = 0; index < items.size(); index++) {
             String item = items.get(index);
@@ -1198,7 +1122,7 @@ public class ClickGuiScreen extends Screen {
         x = GuiMetrics.clamp(x, wx + m.dp(10), wx + ww - m.dp(10) - boxW);
         y = GuiMetrics.clamp(y, wy + titleH + tabsH + m.dp(4), statusY - m.dp(8) - boxH);
         profileRenameRect = new Rect(x, y, boxW, boxH);
-        Theme.panel(context, x, y, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        LiquidSurface.drawCompact(context, x, y, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.opacity);
         int pad = m.dp(7);
         UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "ИМЯ ПРОФИЛЯ",
                 x + pad, y + pad + Math.round(UiFont.SMALL_BOLD.capHeight()), Theme.TEXT_DIM, 1);
@@ -1254,7 +1178,7 @@ public class ClickGuiScreen extends Screen {
         x = GuiMetrics.clamp(x, wx + m.dp(8), wx + ww - m.dp(8) - width);
         y = GuiMetrics.clamp(y, contentY + m.dp(4), statusY - m.dp(8) - height);
         profileViewRect = new Rect(x, y, width, height);
-        Theme.panel(context, x, y, width, height, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        LiquidSurface.drawCompact(context, x, y, width, height, m.radius(Theme.RADIUS - 2), Theme.opacity);
 
         int pad = m.dp(10);
         int headerBaseline = y + pad + Math.round(UiFont.TAB_BOLD.capHeight());
@@ -1630,118 +1554,52 @@ public class ClickGuiScreen extends Screen {
         return lines;
     }
 
+    private LiquidPages liquidPages(DrawContext c,int mx,int my,int offset,int top,int bottom) {
+        return new LiquidPages(c,textRenderer,m,wx,wy-offset,mx,my,top,bottom,
+                (x,y,w,h,run)->hits.add(new Hit(new Rect(x,y,w,h),run)));
+    }
+
+    private void drawLiquidHome(DrawContext context,int mouseX,int mouseY) {
+        maxScroll=0;
+        var page=liquidPages(context,mouseX,mouseY,0,wy+titleH,wy+wh);
+        page.title("Главное меню","",()->activateTab(ClickGuiTabBar.Entry.MODULES));
+        page.home(dest->{
+            switch(dest){
+                case MODULES -> activateTab(ClickGuiTabBar.Entry.MODULES);
+                case ACCOUNTS -> activateTab(ClickGuiTabBar.Entry.ACCOUNTS);
+                case GALLERY -> activateTab(ClickGuiTabBar.Entry.GALLERY);
+                case APPEARANCE -> openTheme();
+            }
+        });
+    }
+
     private void drawAccounts(DrawContext context, int mouseX, int mouseY) {
-        Multiacc multiacc = VantuzClient.MODULES.get(Multiacc.class);
+        Multiacc multiacc = VantuzClient.MODULES == null ? null : VantuzClient.MODULES.get(Multiacc.class);
         List<String> roster = multiacc == null ? List.of() : multiacc.accounts.get();
-        drawSection(context, "АККАУНТЫ", roster.size() + " из 5");
-
-        int gap = m.rowGap;
-        int pad = m.dp(8);
-        int chipH = m.dp(18);
-        int nameCap = Math.round(UiFont.TAB_BOLD.capHeight());
-        int bodyCap = Math.round(UiFont.BODY.capHeight());
-        int lineH = Math.max(chipH, bodyCap);
-        int rowBlock = nameCap + m.dp(4) + lineH;
-        int rowH = Math.max(m.dp(48), rowBlock + pad * 2);
-
-        int manageH = m.dp(24);
-        int manageGap = m.dp(8);
-        int manageY = listBottom - manageH;
-        int accountsBottom = manageY - manageGap;
-        actionBottom = accountsBottom;
-        int total = Math.max(0, roster.size() * (rowH + gap) - gap);
-        int viewH = accountsBottom - listTop;
-        maxScroll = Math.max(0, total - viewH);
-        scroll = GuiMetrics.clamp(scroll, 0, maxScroll);
-        scrollPx = smoothScroll();
-
-        int cardX = contentX + contentPad;
-        int cardW = Math.max(80, contentW - 2 * contentPad);
-        int textX = cardX + pad + m.dp(12);
-
-        context.enableScissor(contentX + 1, listTop, wx + ww - 1, accountsBottom);
-        if (roster.isEmpty()) {
-            int emptyH = pad * 2 + bodyCap + m.dp(4) + Math.round(UiFont.SMALL.capHeight());
-            int firstBaseline = listTop + pad + bodyCap;
-            int secondBaseline = firstBaseline + m.dp(4) + Math.round(UiFont.SMALL.capHeight());
-            Theme.rounded(context, cardX, listTop, cardW, emptyH, m.radius(3), Theme.SURFACE);
-            Theme.border(context, cardX, listTop, cardW, emptyH, m.radius(3), Theme.BORDER);
-            UiFont.BODY.drawBaseline(context, textRenderer, "Список аккаунтов пуст",
-                    textX, firstBaseline, Theme.TEXT);
-            UiFont.SMALL.drawBaseline(context, textRenderer, "Добавь ники в меню аккаунтов (Правый Ctrl)",
-                    textX, secondBaseline, Theme.TEXT_DIM);
+        var page=liquidPages(context,mouseX,mouseY,0,wy+titleH,wy+wh);
+        page.title("Аккаунты",roster.size()+accountsWord(roster.size()),()->activateTab(ClickGuiTabBar.Entry.MODULES));
+        listTop=wy+m.dp(144); listBottom=wy+m.dp(535); actionBottom=listBottom;
+        int n=(roster.size()+2)/3;
+        maxScroll=Math.max(0, m.dp(n*(LiquidPageLayout.ACCOUNT_H+LiquidPageLayout.GAP)+12-LiquidPageLayout.GAP)-(listBottom-listTop));
+        scroll=GuiMetrics.clamp(scroll,0,maxScroll);
+        scrollPx=smoothScroll();
+        var cards=new ArrayList<LiquidPages.Account>();
+        for(String name:roster){
+            GameSession session=multiacc.manager().find(name);
+            boolean live=session!=null && session.playable(), active=live && session==multiacc.manager().active();
+            String status=session==null?"офлайн":!live?"подключение…":active?"активен":"онлайн";
+            int color=session==null?Theme.TEXT_DIM:!live?Theme.WARNING:active?Theme.ACCENT:multiacc.colorOf(session);
+            String address=session==null || session.address==null || session.address.isBlank()?"не подключён":session.address;
+            var actions=rowActions(multiacc,name,session,live,active).stream()
+                    .map(v->new LiquidPages.Action(v.label(),v.primary(),v.enabled(),v.action())).toList();
+            cards.add(new LiquidPages.Account(name,status,address,color,
+                    live && session.player!=null ? session.player.getSkin():null,active,actions));
         }
-
-        int y = listTop - scrollPx;
-        for (String name : roster) {
-            GameSession session = multiacc == null ? null : multiacc.manager().find(name);
-            boolean playable = session != null && session.playable();
-            boolean active = playable && session == multiacc.manager().active();
-            Theme.rounded(context, cardX, y, cardW, rowH, m.radius(3), Theme.SURFACE);
-            Theme.border(context, cardX, y, cardW, rowH, m.radius(3), Theme.BORDER);
-
-            int dotColor = session == null ? Multiacc.OFFLINE_COLOR
-                    : !playable ? Multiacc.OTHER_SERVER_COLOR
-                    : multiacc.colorOf(session);
-            int top = y + (rowH - rowBlock) / 2;
-            int nameBaseline = top + nameCap;
-            int lineTop = nameBaseline + m.dp(4);
-            int actionBaseline = UiFont.BODY.baselineInBox(lineTop, lineH);
-            int chipY = lineTop + (lineH - chipH) / 2;
-            Theme.circle(context, cardX + pad + m.dp(4), nameBaseline - nameCap / 2f,
-                    2.5f * m.u, dotColor);
-
-            String status = session == null ? "офлайн" : !playable ? "подключение..." : active ? "активен" : "онлайн";
-            int statusColor = session == null ? Theme.TEXT_DIM
-                    : !playable ? Theme.WARNING
-                    : active ? Theme.ACCENT : dotColor;
-            int statusW = UiFont.BODY.width(textRenderer, status);
-            int nameMax = cardX + cardW - pad - statusW - m.dp(8) - textX;
-            String displayName = UiFont.TAB_BOLD.trim(textRenderer, name, Math.max(m.dp(24), nameMax));
-            UiFont.TAB_BOLD.drawBaseline(context, textRenderer, displayName, textX, nameBaseline, Theme.TEXT);
-            UiFont.BODY.drawRightBaseline(context, textRenderer, status,
-                    cardX + cardW - pad, nameBaseline, statusColor);
-
-            String address = session == null || session.address == null || session.address.isBlank()
-                    ? "не подключён"
-                    : session.address;
-            List<RowAction> actions = rowActions(multiacc, name, session, playable, active);
-            int actionsW = 0;
-            for (RowAction action : actions) {
-                actionsW += UiFont.BODY.width(textRenderer, action.label) + m.dp(16);
-            }
-            actionsW += Math.max(0, actions.size() - 1) * m.dp(4);
-            int actionsX = cardX + cardW - pad - actionsW;
-            int addressMax = Math.max(m.dp(20), actionsX - m.dp(8) - textX);
-            UiFont.BODY.drawBaseline(context, textRenderer,
-                    UiFont.BODY.trim(textRenderer, address, addressMax),
-                    textX, actionBaseline, Theme.TEXT_DIM);
-
-            int cx = actionsX;
-            for (RowAction action : actions) {
-                int w = UiFont.BODY.width(textRenderer, action.label) + m.dp(16);
-                drawRowChip(context, textRenderer, action, cx, chipY, w, chipH, mouseX, mouseY);
-                cx += w + m.dp(4);
-            }
-            y += rowH + gap;
-        }
-        context.disableScissor();
-
-        String manage = "Управление аккаунтами";
-        int manageW = Math.min(cardW, Math.max(m.dp(140),
-                UiFont.BODY.width(textRenderer, manage) + m.dp(24)));
-        int manageX = cardX + (cardW - manageW) / 2;
-        int manageBaseline = UiFont.BODY.baselineInBox(manageY, manageH);
-        boolean manageHover = inside(mouseX, mouseY, manageX, manageY, manageW, manageH);
-        Theme.rounded(context, manageX, manageY, manageW, manageH, m.radius(3),
-                manageHover ? Theme.SURFACE_ALT : Theme.SURFACE);
-        Theme.border(context, manageX, manageY, manageW, manageH, m.radius(3),
-                manageHover ? Theme.ACCENT : Theme.BORDER);
-        UiFont.BODY.drawCenteredBaseline(context, textRenderer, manage, manageX + manageW / 2,
-                manageBaseline, manageHover ? Theme.TEXT : Theme.TEXT_DIM);
-        hits.add(new Hit(new Rect(manageX, manageY, manageW, manageH),
-                () -> client.setScreen(new MultiaccScreen(this))));
-
+        context.enableScissor(wx+m.dp(25),listTop,wx+ww-m.dp(25),listBottom);
+        try {
+            liquidPages(context,mouseX,mouseY,scrollPx,listTop,listBottom).accounts(cards);
+        } finally { context.disableScissor(); }
+        page.manage(()->client.setScreen(new MultiaccScreen(this)));
         drawScrollbar(context);
     }
 
@@ -1798,7 +1656,7 @@ public class ClickGuiScreen extends Screen {
                     y + m.dp(20) + Math.round(UiFont.TAB.capHeight()), accent);
         }
         if (hud.arrayList.get()) {
-            String[] samples = {"KillAura", "Velocity", "HUD"};
+            String[] samples = VantuzClient.MODULES.all().stream().filter(Module::isEnabled).map(mod->mod.name).limit(4).toArray(String[]::new);
             int lineY = y + m.dp(18);
             for (String sample : samples) {
                 int sampleW = UiFont.BODY.width(textRenderer, sample);
@@ -1809,7 +1667,7 @@ public class ClickGuiScreen extends Screen {
                 lineY += m.dp(11);
             }
         }
-        String roster = "1 Kpa6ov *";
+        String roster = activeAccountName();
         UiFont.SMALL.drawBaseline(context, textRenderer, roster, x + m.dp(7),
                 y + h - m.dp(13) + Math.round(UiFont.SMALL.capHeight()), Theme.TEXT_DIM);
     }
@@ -1928,7 +1786,7 @@ public class ClickGuiScreen extends Screen {
         int textW = UiFont.BODY.width(textRenderer, text);
         int boxW = textW + m.dp(16);
         int boxH = m.dp(16);
-        int boxY = statusY + (wy + wh - statusY - boxH) / 2 + slide;
+        int boxY = wy + wh - m.dp(26) - boxH + slide;
         int boxX = contentX + (contentW - boxW) / 2;
         int surfaceAlpha = (Theme.SURFACE_ALT >>> 24) & 0xFF;
         Theme.rounded(context, boxX, boxY, boxW, boxH, m.radius(3),
@@ -2122,107 +1980,39 @@ public class ClickGuiScreen extends Screen {
         toastAt = System.currentTimeMillis();
     }
 
-    private void openTheme() {
-        VantuzClient.CONFIG.save();
-        client.setScreen(new ThemeScreen(this));
-    }
+    private void openTheme(){cancelTransientInput();resetProfileOverlays();liquidData.leave();dataPage=0;homeOpen=false;appearanceOpen=true;}
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
-        double mouseX = click.x();
-        double mouseY = click.y();
-        // The rename field is modal: Enter saves, Esc cancels, clicks are swallowed
-        // so the card grid underneath cannot apply a profile by accident.
-        if (profileRenaming != null) {
+    public boolean mouseClicked(Click click,boolean doubled){
+        double mx=click.x(),my=click.y();
+        if(profileRenaming!=null)return true;
+        if(appearanceOpen&&appearance.modalOpen()){appearance.click(mx,my,click.button());return true;}
+        if(profileMenuOpen||profileViewName!=null){
+            for(int i=hits.size()-1;i>=modalHitStart;i--){Hit hit=hits.get(i);if(click.button()==0&&inside(mx,my,hit.rect().x(),hit.rect().y(),hit.rect().w(),hit.rect().h())&&my>=contentY){hits.clear();modalHitStart=0;hit.action().run();return true;}}
+            if(profileMenuOpen)closeProfileMenu();
+            if(profileViewName!=null&&!inside(mx,my,profileViewRect.x(),profileViewRect.y(),profileViewRect.w(),profileViewRect.h()))profileViewName=null;
             return true;
         }
-        // The HUD editor button sits in the titlebar, so it has to answer first. The
-        // live media pill is drawn under the GUI and its hit rectangle can cover this
-        // part of the titlebar on scaled-down windows (high GUI scale): a media-first
-        // check returned true for that hidden pill and the HUD button never opened.
-        int hudBtnX = searchRect.x() + searchRect.w() + m.dp(6);
-        if (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
-                && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h()) {
-            HudEditor.setOpen(false);
-            client.setScreen(new HudEditScreen(this));
-            return true;
+        if(click.button()==0)for(int i=hits.size()-1;i>=0;i--){Hit hit=hits.get(i);if(inside(mx,my,hit.rect().x(),hit.rect().y(),hit.rect().w(),hit.rect().h())){hits.clear();modalHitStart=0;hit.action().run();return true;}}
+        if(click.button()==0&&inside(mx,my,wx+ww-m.dp(26),wy+wh-m.dp(26),m.dp(24),m.dp(24))){cancelTransientInput();liquidWindow.begin(mx,my,true);return true;}
+        if(click.button()==0&&inside(mx,my,wx,wy,ww,titleH)){
+            cancelTransientInput();if(doubled){liquidWindow.reset();fluidReady=false;}else liquidWindow.begin(mx,my,false);return true;
         }
-        // The media player is not shown over the ClickGUI, so its panel must not claim
-        // any click here either: every click belongs to the GUI elements below.
-        if (HudEditor.click(mouseX, mouseY)) {
-            return true;
+        if(appearanceOpen){appearance.click(mx,my,click.button());return true;}
+        if(homeOpen)return true;
+        if(dataPage!=0){liquidData.click(mx,my,click.button());return true;}
+        if(tab==Tab.MODULES){
+            if(inspector.click(click)){catalog.cancelInput();return true;}
+            catalog.click(mx,my,click.button());return true;
         }
-        if (!inside(mouseX, mouseY, searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h())) {
-            searchFocused = false;
-        }
-        for (int i = hits.size() - 1; i >= 0; i--) {
-            Hit hit = hits.get(i);
-            if (inside(mouseX, mouseY, hit.rect().x(), hit.rect().y(), hit.rect().w(), hit.rect().h())) {
-                hit.action().run();
-                return true;
-            }
-        }
-        // A click that missed every menu item closes the profile menu and is
-        // consumed, so it can never leak through to the card grid and apply a profile.
-        boolean hadMenu = profileMenuOpen;
-        profileMenuOpen = false;
-        profileMenuTarget = null;
-        profileDeleteArmed = null;
-        if (hadMenu && click.button() != 1) {
-            return true;
-        }
-        if (profileViewName != null) {
-            // The preview popover owns clicks inside it; a click outside closes it.
-            if (!inside(mouseX, mouseY, profileViewRect.x(), profileViewRect.y(),
-                    profileViewRect.w(), profileViewRect.h())) {
-                profileViewName = null;
-            }
-            return true;
-        }
-        if (tab == Tab.CONFIGS) {
-            if (profilePageClick(click)) {
-                return true;
-            }
-            return super.mouseClicked(click, doubled)
-                    || inside(mouseX, mouseY, wx, wy, ww, wh);
-        }
-        if (tab == Tab.MODULES) {
-            if (inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
-                    && panelModule != null
-                    && card(panelModule).clickRows(mouseX, mouseY, click.button())) {
-                return true;
-            }
-            for (int i = shown.size() - 1; i >= 0; i--) {
-                if (click.button() == 0 && mouseY >= listTop && mouseY < listBottom
-                        && card(shown.get(i)).starHit(mouseX, mouseY)) {
-                    star(shown.get(i));
-                    return true;
-                }
-                if (mouseY >= listTop && mouseY < listBottom
-                        && card(shown.get(i)).mouseClicked(mouseX, mouseY, click.button())) {
-                    // Settings live in one shared panel, so opening a second module has
-                    // to close the first — otherwise the panel keeps showing the old one.
-                    if (click.button() == 1) {
-                        Module opened = shown.get(i);
-                        for (Module module : shown) {
-                            if (module != opened) {
-                                card(module).collapse();
-                            }
-                        }
-                        panelScroll = 0f;
-                    }
-                    return true;
-                }
-            }
-        } else if (tab == Tab.HUD && hudCard != null && mouseY >= listTop && mouseY < listBottom
-                && hudCard.mouseClicked(mouseX, mouseY, click.button())) {
-            return true;
-        }
-        return super.mouseClicked(click, doubled) || inside(mouseX, mouseY, wx, wy, ww, wh);
+        if(tab==Tab.CONFIGS&&profilePageClick(click))return true;
+        if(tab==Tab.HUD&&hudCard!=null&&my>=listTop&&my<listBottom&&hudCard.mouseClicked(mx,my,click.button()))return true;
+        return super.mouseClicked(click,doubled)||inside(mx,my,wx,wy,ww,wh);
     }
 
     @Override
     public boolean mouseReleased(Click click) {
+        boolean captured=liquidWindow.captured();liquidWindow.cancel();appearance.release();inspector.release();if(captured)return true;
         HudEditor.release();
         for (ModuleCard card : cards.values()) {
             card.mouseReleased();
@@ -2238,6 +2028,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        if(liquidWindow.drag(click.x(),click.y(),Theme.uiScale))return true;if(appearanceOpen){appearance.drag(click.x(),click.y());return true;}if(dataPage!=0||homeOpen)return true;if(tab==Tab.MODULES)return inspector.drag(click);
         if (HudEditor.drag(click.x(), click.y())) {
             return true;
         }
@@ -2258,6 +2049,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if(appearanceOpen||homeOpen||dataPage!=0)return true;if(tab==Tab.MODULES)return inspector.scroll(mouseX,mouseY,verticalAmount)||catalog.scroll(mouseX,mouseY,verticalAmount)||inside(mouseX,mouseY,wx,wy,ww,wh);
         // Wheel over the profile preview scrolls its module list.
         if (profileViewName != null
                 && inside(mouseX, mouseY, profileViewRect.x(), profileViewRect.y(),
@@ -2268,6 +2060,7 @@ public class ClickGuiScreen extends Screen {
                     0, profileViewMaxScroll);
             return true;
         }
+        if(profileMenuOpen||profileViewName!=null||profileRenaming!=null)return true;
         // Wheel over the side panel scrolls its settings, not the module list.
         if (tab == Tab.MODULES
                 && inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
@@ -2309,14 +2102,14 @@ public class ClickGuiScreen extends Screen {
             }
             return true;
         }
-        if (profileViewName != null && key == GLFW.GLFW_KEY_ESCAPE) {
-            profileViewName = null;
-            return true;
-        }
-        if (profileMenuOpen && key == GLFW.GLFW_KEY_ESCAPE) {
-            closeProfileMenu();
-            return true;
-        }
+        if(profileViewName!=null){if(key==GLFW.GLFW_KEY_ESCAPE)profileViewName=null;return true;}
+        if(profileMenuOpen){if(key==GLFW.GLFW_KEY_ESCAPE)closeProfileMenu();return true;}
+        if(appearanceOpen&&appearance.key(key))return true;
+        if(!appearanceOpen&&!homeOpen&&dataPage==0&&tab==Tab.MODULES&&(inspector.key(input)||catalog.keyPressed(input)))return true;
+        if(key==GLFW.GLFW_KEY_R&&(input.modifiers()&GLFW.GLFW_MOD_SHIFT)!=0){cancelTransientInput();liquidWindow.reset();fluidReady=false;return true;}
+        if(appearanceOpen){if(key==GLFW.GLFW_KEY_ESCAPE)appearanceOpen=false;return true;}
+        if(homeOpen&&key==GLFW.GLFW_KEY_ESCAPE){homeOpen=false;return true;}
+        if(dataPage!=0){if(key==GLFW.GLFW_KEY_ESCAPE){liquidData.leave();dataPage=0;}return true;}
         if (searchFocused) {
             if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER) {
                 searchFocused = false;
@@ -2365,6 +2158,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharInput input) {
+        if(appearanceOpen){input.asString().codePoints().forEach(appearance::charTyped);return true;}if(dataPage!=0||homeOpen||profileViewName!=null)return true;if(tab==Tab.MODULES&&(inspector.chars(input)||catalog.charTyped(input)))return true;
         if (profileRenaming != null) {
             String typed = input.asString();
             if (typed.length() == 1) {
@@ -2408,6 +2202,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public void close() {
+        cancelTransientInput();
         rememberSelection();
         VantuzClient.CONFIG.save();
         client.setScreen(parent);

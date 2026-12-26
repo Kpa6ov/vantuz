@@ -102,7 +102,7 @@ public final class HudRenderer {
                 for (Module module : modules) {
                     int textWidth = UiFont.BODY.width(client.textRenderer, module.name);
                     int x = screenWidth - textWidth - 4;
-                    context.fill(x - 2, y - 1, screenWidth, y + 9, 0x50000000);
+                    LiquidSurface.drawCompact(context, x - 2, y - 1, screenWidth - x + 2, 10, 0, 80f / 255f, 0, 0);
                     UiFont.BODY.drawShadow(context, client.textRenderer, module.name, x, y, color);
                     y += 10;
                 }

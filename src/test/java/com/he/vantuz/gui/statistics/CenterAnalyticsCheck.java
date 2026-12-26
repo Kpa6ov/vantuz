@@ -32,6 +32,7 @@ public final class CenterAnalyticsCheck {
         calendarBoundary(LocalDate.of(2025,10,29),25);
         multiServer();
         historyOnly();
+        ownerStreaks();
         System.out.println("CenterAnalyticsCheck: PASS "+checked+" assertions, 5 chart modes, 2 DST changes, "
                 +"long and partial history, discontinuous observations and distinct vetoes");
     }
@@ -172,6 +173,24 @@ public final class CenterAnalyticsCheck {
             check(indexAt(x,n)==i);
             check(indexAt(Integer.MIN_VALUE,n)==0 && indexAt(Integer.MAX_VALUE,n)==n-1);
         }
+    }
+
+    private static void ownerStreaks() {
+        var aw1=fight("collision",NOW.minusSeconds(500),"a",Outcome.WIN);
+        var bw1=fight("collision",NOW.minusSeconds(450),"a",Outcome.WIN);
+        var bl=fight("b-loss",NOW.minusSeconds(400),"a",Outcome.LOSS);
+        var aw2=fight("a2",NOW.minusSeconds(350),"a",Outcome.WIN);
+        var bw2=fight("b2",NOW.minusSeconds(300),"a",Outcome.WIN);
+        var a=new Snapshot("a","",true,1,List.of("a"),List.of(aw1,aw2),List.of(),Map.of(),null);
+        var b=new Snapshot("b","",true,1,List.of("a"),List.of(bw1,bl,bw2),List.of(),Map.of(),null);
+        var view=select(CenterData.aggregate(List.of(b),a,1,false),7,"");
+        check(view.overall().bestStreak()==2);
+        check(view.buckets().getLast().summary().bestStreak()==2);
+        // Two wins interleaved from different owners never become a two-win streak.
+        a=new Snapshot("a","",true,1,List.of("a"),List.of(aw1),List.of(),Map.of(),null);
+        b=new Snapshot("b","",true,1,List.of("a"),List.of(bw1),List.of(),Map.of(),null);
+        view=select(CenterData.aggregate(List.of(b),a,1,false),7,"");
+        check(view.overall().bestStreak()==1 && view.overall().counts().wins()==2);
     }
 
     private static void historyOnly() {

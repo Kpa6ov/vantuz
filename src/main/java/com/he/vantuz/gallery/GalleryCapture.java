@@ -213,8 +213,9 @@ public final class GalleryCapture {
             try {
                 matrices.translate(l.left,l.top); matrices.scale(l.scale,l.scale);
                 UiFont.setScale(1f);
-                Theme.rounded(c,0,0,WIDTH,HEIGHT,13,Theme.alpha(Theme.BACKGROUND,247));
-                Theme.border(c,0,0,WIDTH,HEIGHT,13,Theme.mix(Theme.BORDER,Theme.TEXT,.14f));
+                // This notification uses the owner's panel settings, but never tints the thumbnail or controls.
+                var notifications = VantuzClient.MODULES.get(Notifications.class);
+                if (notifications != null) notifications.appearance.draw(c,0,0,WIDTH,HEIGHT,247);
                 Theme.rounded(c,14,13,83,52,7,Theme.SURFACE_ALT);
                 GalleryTextures.Frame frame=textures.thumbnail(entry);
                 if (frame!=null && frame.width()>0 && frame.height()>0) {

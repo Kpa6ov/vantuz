@@ -14,7 +14,7 @@ public final class OverheadEditorCheck {
 
     public static void main(String[] args) {
         int count = 0;
-        for (int[] screen : new int[][] {{980,600}, {1264,681}, {1920,1080}, {440,840}, {640,640}}) {
+        for (int[] screen : new int[][] {{980,600}, {1264,681}, {1920,1080}, {1920,1009}, {440,840}, {640,640}}) {
             for (int scale = 1; scale <= 4; scale++) {
                 for (float zoom : new float[]{.8f, 1, 1.3f}) {
                     int w = Math.ceilDiv(screen[0], scale), h = Math.ceilDiv(screen[1], scale);
@@ -38,9 +38,10 @@ public final class OverheadEditorCheck {
     private static void bounds(OverheadEditorLayout l, int w, int h) {
         Box p = l.panel;
         assert p.x() >= 0 && p.y() >= 0 && p.right() <= w && p.bottom() <= h;
+        assert l.done.bottom() <= l.headerBottom() && l.headerBottom() < l.scene.y();
         assert l.stacked ? l.defaults.y() > l.opacity.bottom() : l.defaults.x() >= l.scene.right();
         var boxes = new ArrayList<>(List.of(l.done, l.scene, l.high, l.names, l.style, l.armor,
-                l.offhand, l.enchants, l.ping, l.prefix, l.scale, l.opacity, l.defaults, l.list, l.clear));
+                l.offhand, l.enchants, l.ping, l.prefix, l.mode, l.suffix, l.scale, l.plateScale, l.opacity, l.defaults, l.list, l.clear));
         for (int i = 0; i < 4; i++) boxes.add(l.weapon(i));
         for (int i = 0; i < 5; i++) boxes.add(l.tab(i));
         for (int i = 0; i < 5; i++) {

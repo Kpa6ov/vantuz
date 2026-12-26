@@ -82,13 +82,14 @@ public final class CenterShellCheck {
         var recent = new Fight("2",now.instant(),0,"new",Outcome.UNKNOWN,side,List.of(),List.of());
         feed.data = new Snapshot("A","Игрок",true,1,List.of("old","new","new",""),
                 List.of(old,recent),List.of(),Map.of(),null);
-        check(s.refresh(feed,now)==ACCOUNT && s.period()==7 && s.view().fights().equals(List.of(recent)),"initial");
+        check(s.refresh(feed,now)==ACCOUNT && s.period()==0 && s.view().fights().equals(List.of(recent,old)),"initial");
         var first = s.view();
         for (int i=0;i<2000;i++) check(s.refresh(feed,now)==NONE && s.view()==first,"cached selection");
         check(s.servers().equals(List.of("","old","new")), "distinct");
         feed.data = new Snapshot("A","Игрок",true,15,feed.data.servers(),
                 List.of(old,recent),List.of(),Map.of(),null);
         check(s.refresh(feed,now)==UPDATE && s.canDispatch(first), "playtime tick invalidated fresh actions");
+        s.period(7);
         s.server("old");
         check(s.refresh(feed,now)==UPDATE && s.view().fights().isEmpty() && !s.canDispatch(first),"empty selection");
         s.period(0);

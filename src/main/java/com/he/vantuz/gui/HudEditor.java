@@ -3,12 +3,10 @@ package com.he.vantuz.gui;
 import com.he.vantuz.VantuzClient;
 import com.he.vantuz.module.Module;
 import com.he.vantuz.module.extras.TargetHUD;
-import com.he.vantuz.module.render.HudStats;
 import com.he.vantuz.module.render.HudWidget;
 import com.he.vantuz.module.render.MediaPlayer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import org.joml.Matrix3x2fStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,12 +16,10 @@ import java.util.List;
  * layout can be judged without guessing what a box will contain.
  * <p>
  * All geometry here is in real scaled-screen GUI pixels - the same coordinates the live
- * HUD renderer uses. The full-screen {@link HudEditScreen} draws this class at
- * {@code sceneScale = 1} (no matrix, no scissor, no centring), so the hitboxes, the snap
- * targets and the grid below need no coordinate mapping and a preview sits exactly where
- * the game will draw the widget.
+ * HUD renderer uses. The edit board projects and unprojects this coordinate space;
+ * clean preview uses actual screen coordinates without a transform.
  * <p>
- * The screen also carries the layout aids of the HTML drag constructor: an 8 px grid
+ * The screen also carries the layout aids of the HTML drag constructor: a 4 px grid
  * (G toggles it), the centre axes, and snapping of the dragged box to the axes, to
  * the other previews and to the grid lines.
  * <p>
@@ -32,10 +28,8 @@ import java.util.List;
  * their original top-left pivot. The body drag stays a pure move.
  */
 public final class HudEditor {
-    /** Grid step in logical GUI pixels, the same 8 px lattice the constructor uses. */
-    private static final int GRID_STEP = 8;
-    /** Very faint grid: it must never compete with the widget text. */
-    private static final int GRID_COLOR = 0x0CFFFFFF;
+    /** Reference mesh remains legible at the sparsest grid spacing over a bright world. */
+    private static final int GRID_COLOR = 0x2CEFF5FF;
     /** Centre axes follow the grid toggle, one stop more visible than the grid. */
     private static final int AXIS_COLOR = 0x24FFFFFF;
     /** Snap line while dragging: bright white over the grid/axis it caught. */
@@ -52,8 +46,8 @@ public final class HudEditor {
     private static final int RESIZE_GRAB = 3;
     /** Gap between a frame and its caption, in logical GUI pixels. */
     private static final int LABEL_GAP = 2;
-    /** Caption plate: dark translucent, so the dim name reads over any HUD content. */
-    private static final int LABEL_BACKGROUND = 0x88000000;
+    /** Caption opacity is independent of the selected widget's own background. */
+    private static final float LABEL_OPACITY = 136f / 255f;
     /** Caption plate corner radius, the same 2 px chip radius the rest of the HUD uses. */
     private static final int LABEL_RADIUS = 2;
     /** Inner padding of the caption plate around the name. */
@@ -61,11 +55,11 @@ public final class HudEditor {
     private static final int LABEL_PAD_Y = 1;
 
     private static boolean open;
-    /** Off by default: the user asked for a calm screen and turns the grid on with G. */
-    private static boolean gridVisible;
+    /** Session-only 4 px snap toggle. Merely opening the board never quantizes saved offsets. */
+    private static boolean gridVisible = true;
     private static int dragging = -1;
-    private static int grabX;
-    private static int grabY;
+    private static double grabX;
+    private static double grabY;
     static final java.util.Set<Module> selected = new java.util.LinkedHashSet<>();
     static boolean previewOnly;
     private static HudBox moving;
@@ -110,6 +104,7 @@ public final class HudEditor {
         resizeChanged = false;
         guideX = -1;
         guideY = -1;
+        HudMagnifier.clear();
     }
 
     public static void toggle() {
@@ -122,6 +117,7 @@ public final class HudEditor {
         resizeChanged = false;
         guideX = -1;
         guideY = -1;
+        HudMagnifier.clear();
     }
 
     public static void drawButton(DrawContext context, net.minecraft.client.font.TextRenderer textRenderer,
@@ -138,20 +134,27 @@ public final class HudEditor {
      * turns both the grid and the axes off.
      */
     public static void renderGrid(DrawContext context) {
+        renderGrid(context, 1);
+    }
+
+    public static void renderGrid(DrawContext context, double displayScale) {
         if (!open || !gridVisible) {
             return;
         }
         MinecraftClient client = MinecraftClient.getInstance();
         int screenW = client.getWindow().getScaledWidth();
         int screenH = client.getWindow().getScaledHeight();
-        for (int x = 0; x <= screenW; x += GRID_STEP) {
-            context.fill(x, 0, x + 1, screenH, GRID_COLOR);
+        double pixelsPerHudUnit = displayScale * client.getWindow().getScaleFactor();
+        int step = HudBoardLayout.visibleGridStep(pixelsPerHudUnit);
+        int line = Math.clamp((int)Math.round(1 / pixelsPerHudUnit), 1, step);
+        for (int x = 0; x < screenW; x += step) {
+            context.fill(x, 0, Math.min(x+line,screenW), screenH, GRID_COLOR);
         }
-        for (int y = 0; y <= screenH; y += GRID_STEP) {
-            context.fill(0, y, screenW, y + 1, GRID_COLOR);
+        for (int y = 0; y < screenH; y += step) {
+            context.fill(0, y, screenW, Math.min(y+line,screenH), GRID_COLOR);
         }
-        context.fill(screenW / 2, 0, screenW / 2 + 1, screenH, AXIS_COLOR);
-        context.fill(0, screenH / 2, screenW, screenH / 2 + 1, AXIS_COLOR);
+        context.fill(screenW / 2, 0, Math.min(screenW,screenW / 2 + line), screenH, AXIS_COLOR);
+        context.fill(0, screenH / 2, screenW, Math.min(screenH,screenH / 2 + line), AXIS_COLOR);
     }
 
     /** One element frame plus the caption that has to be drawn outside it. */
@@ -161,7 +164,8 @@ public final class HudEditor {
     static boolean visible(Module module) {
         // Audition the selected player without starting its Windows media helper.
         return module.isEnabled() || (selected.contains(module)
-                && (!previewOnly || module instanceof MediaPlayer
+                && (!previewOnly || module instanceof TargetHUD
+                    || module instanceof com.he.vantuz.module.render.Notifications || module instanceof MediaPlayer
                     || module instanceof com.he.vantuz.module.render.StatisticsHud
                     || module instanceof com.he.vantuz.module.render.FightTracker));
     }
@@ -172,18 +176,27 @@ public final class HudEditor {
     }
 
     public static void render(DrawContext context, int mouseX, int mouseY, GuiMetrics m) {
+        render(context,(double)mouseX,(double)mouseY,m);
+    }
+
+    public static void render(DrawContext context, double mouseX, double mouseY, GuiMetrics m) {
         if (!open || VantuzClient.MODULES == null) return;
+        HudMagnifier.beginFrame();
+        OverheadHud.renderEditorWorld(context);
         for (Module module : VantuzClient.MODULES.all()) {
-            if (!visible(module)) continue;
-            if (module instanceof TargetHUD target) target.renderPreview(context);
-            if (module instanceof HudStats stats) stats.renderPreview(context);
-            if (module instanceof HudWidget widget) renderPreview(context, widget);
+            if (visible(module)) HudMagnifier.paint(context,module,!previewOnly && selected.contains(module));
         }
         if (previewOnly) return;
         List<HudBox> boxes = boxes();
         List<Caption> labels = new ArrayList<>();
+        // A pointer over a stack of widgets hovers the same frontmost one as a click.
+        HudBox hovered=null;
+        for (int i=boxes.size()-1;i>=0;i--) {
+            HudBox box=boxes.get(i);
+            if (box.contains(mouseX,mouseY) || cornerAt(box,mouseX,mouseY)) { hovered=box;break; }
+        }
         for (HudBox box : boxes) {
-            boolean hover = box.contains(mouseX, mouseY);
+            boolean hover = box == hovered;
             boolean focus = selected.contains(box.owner());
             boolean conflict = boxes.stream().anyMatch(box::overlaps);
             int color = conflict ? Theme.DANGER : Theme.ACCENT;
@@ -191,8 +204,13 @@ public final class HudEditor {
                 Theme.border(context, box.x()-2, box.y()-2, box.w()+4, box.h()+4, 3,
                         Theme.alpha(color, focus || hover ? 240 : 140));
             }
-            if (!hover && !focus) continue;
+            boolean sample = HudMagnifier.isSample(box.owner());
+            if (!hover && !focus) {
+                if (sample) labels.add(new Caption(box.x()-2, box.y()-2, box.h()+4, "Пример"));
+                continue;
+            }
             String name = box.owner().name.replace("Widget", "");
+            if (sample) name += " · пример";
             if (box.style().locked.get()) name += " · закреплён";
             if (!box.owner().isEnabled()) name += " · выкл";
             if (conflict) name += " · пересечение";
@@ -202,28 +220,12 @@ public final class HudEditor {
                 if (dragging == 3 && widget == draggingWidget) drawScaleLabel(context, widget);
             }
         }
-        for (Caption label : labels) drawCaption(context, label);
+        for (Caption label : labels) drawCaption(context, label, boxes);
     }
 
-    /**
-     * Draws the editor preview with the exact same corner-anchored scale matrix the live
-     * HUD uses, so the editor never lies about the final size or position.
-     */
-    private static void renderPreview(DrawContext context, HudWidget widget) {
-        float scale = widget.renderScale();
-        if (scale == 1.0f) {
-            widget.renderWidget(context, true);
-            return;
-        }
-        int x = widget.screenX();
-        int y = widget.screenY();
-        Matrix3x2fStack matrices = context.getMatrices();
-        matrices.pushMatrix();
-        matrices.translate(x, y);
-        matrices.scale(scale, scale);
-        matrices.translate(-x, -y);
-        widget.renderWidget(context, true);
-        matrices.popMatrix();
+    private static boolean cornerAt(HudBox box,double mouseX,double mouseY) {
+        return !box.style().locked.get() && box.owner() instanceof HudWidget w && !w.hasOwnScale()
+                && onResizeHandle(w,mouseX,mouseY);
     }
 
     /** The handle must not coincide with a fixed right/bottom anchor. */
@@ -279,7 +281,7 @@ public final class HudEditor {
      * to the HUD canvas and the name is trimmed with an ellipsis, so the viewport scissor
      * can never cut it off.
      */
-    private static void drawCaption(DrawContext context, Caption caption) {
+    private static void drawCaption(DrawContext context, Caption caption, List<HudBox> boxes) {
         if (caption.text() == null || caption.text().isEmpty()) {
             return;
         }
@@ -305,11 +307,11 @@ public final class HudEditor {
             return;
         }
         int plateWidth = UiFont.HUD.width(textRenderer, text) + LABEL_PAD_X * 2;
-        for (HudBox box : boxes()) {
+        for (HudBox box : boxes) {
             if (left < box.x()+box.w() && left+plateWidth > box.x()
                     && top < box.y()+box.h() && top+plateHeight > box.y()) return;
         }
-        Theme.rounded(context, left, top, plateWidth, plateHeight, LABEL_RADIUS, LABEL_BACKGROUND);
+        LiquidSurface.drawCompact(context, left, top, plateWidth, plateHeight, LABEL_RADIUS, LABEL_OPACITY, 0, 0);
         UiFont.HUD.drawBaseline(context, textRenderer, text, left + LABEL_PAD_X,
                 UiFont.HUD.baselineInBox(top, plateHeight), Theme.TEXT_DIM);
     }
@@ -322,8 +324,7 @@ public final class HudEditor {
         if (!open || previewOnly || VantuzClient.MODULES == null) return false;
         flashUntil = 0;
         for (HudBox box : boxes().reversed()) {
-            boolean corner = box.owner() instanceof HudWidget w && !w.hasOwnScale()
-                    && onResizeHandle(w, mouseX, mouseY);
+            boolean corner = cornerAt(box, mouseX, mouseY);
             if (!corner && !box.contains(mouseX, mouseY)) continue;
             if (multi) {
                 if (!selected.add(box.owner())) selected.remove(box.owner());
@@ -337,8 +338,8 @@ public final class HudEditor {
             if (box.style().locked.get()) return true;
             moving = box;
             movingGroup = group ? HudArrange.movable() : List.of(box);
-            grabX = (int)mouseX;
-            grabY = (int)mouseY;
+            grabX = mouseX;
+            grabY = mouseY;
             dragging = corner ? 3 : 2;
             if (corner) {
                 draggingWidget = (HudWidget)box.owner();
@@ -355,11 +356,20 @@ public final class HudEditor {
 
     public static boolean drag(double mouseX, double mouseY) {
         if (!open || previewOnly || moving == null || dragging < 0 || moving.style().locked.get()) return false;
+        // Inverse projection produces fractional HUD coordinates. Quantize the delta once,
+        // not each endpoint, so crossing a pixel boundary cannot cause a jump at high zoom.
+        int dx = HudBoardLayout.dragDelta(grabX, mouseX), dy = HudBoardLayout.dragDelta(grabY, mouseY);
+        if (dx == 0 && dy == 0 && dragging == 2) {
+            // Moving away and returning to the grab pixel restores the exact unsnapped origin.
+            HudArrange.translate(movingGroup, 0, 0);
+            guideX = guideY = -1;
+            return true;
+        }
         if (dragging == 3) {
             resize(draggingWidget, mouseX, mouseY);
             if (moving.anchorIndex() < 0) HudBox.of(draggingWidget).move(moving.x(), moving.y());
         } else {
-            int[] xy = snap(moving.x() + (int)mouseX - grabX, moving.y() + (int)mouseY - grabY,
+            int[] xy = snap(moving.x() + dx, moving.y() + dy,
                     moving.w(), moving.h());
             HudArrange.translate(movingGroup, xy[0] - moving.x(), xy[1] - moving.y());
         }
@@ -387,7 +397,7 @@ public final class HudEditor {
 
     /**
      * Snaps the dragged box (left/top, centre and far edges) to the centre axes, the
-     * screen edges, the other previews and the 8 px grid. Returns the snapped left/top
+     * screen edges, the other previews and the 4 px grid. Returns the snapped left/top
      * and stores the guide line positions in screen coordinates.
      */
     private static int[] snap(int left, int top, int w, int h) {
@@ -423,12 +433,11 @@ public final class HudEditor {
             best = consider(best, features, otherStart + otherSize / 2, SNAP, 2, screen);
             best = consider(best, features, otherStart + otherSize, SNAP, 2, screen);
         }
-        // Grid lines stay active only while the grid is visible.
-        if (gridVisible) {
-            for (int feature : features) {
-                int target = Math.round((float) feature / GRID_STEP) * GRID_STEP;
-                best = consider(best, new int[]{feature}, target, SNAP, 3, screen);
-            }
+        // A genuine centre/edge alignment takes priority. The free drag quantizes the
+        // origin, not whichever of three differently rounded box features is nearest.
+        if (gridVisible && best==null) {
+            int target=HudBoardLayout.grid(start);
+            return new int[]{target, Math.clamp(target,0,screen)};
         }
         return best == null ? new int[]{start, -1} : new int[]{start + best[0], best[1]};
     }
@@ -488,15 +497,18 @@ public final class HudEditor {
 
     public static void release() {
         if (dragging >= 0) {
-            if (dragging == 3 && draggingWidget != null && resizeChanged) {
+            boolean scaled = dragging == 3 && draggingWidget != null && resizeChanged
+                    && draggingWidget.scale() != resizeStartScale;
+            if (scaled) {
                 VantuzClient.LOGGER.info("[hud] {} resized to {}%", draggingWidget.name,
                         Math.round(draggingWidget.scale() * 100f));
             }
-            // The new Widget Scale lives in the module's NumberSetting, exactly like the
-            // offset, so one save here persists both the move and the size.
-            if (VantuzClient.CONFIG != null) {
-                VantuzClient.CONFIG.save();
-            }
+            // Selection and a drag back to its saved origin are not edits.
+            boolean moved = movingGroup.stream().anyMatch(original -> {
+                HudBox now = HudBox.of(original.owner());
+                return now != null && (now.dx() != original.dx() || now.dy() != original.dy());
+            });
+            if ((scaled || moved) && VantuzClient.CONFIG != null) VantuzClient.CONFIG.save();
         }
         dragging = -1;
         moving = null;

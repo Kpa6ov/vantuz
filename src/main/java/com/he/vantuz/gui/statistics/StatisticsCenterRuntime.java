@@ -12,7 +12,8 @@ public final class StatisticsCenterRuntime {
     private StatisticsCenterRuntime() {}
     public static void install() {
         CenterData.bind(new CenterData.Source() {
-            @Override public CenterData.Snapshot snapshot() { return Statistics.snapshot(); }
+            @Override public CenterData.Snapshot snapshot() { return Statistics.allSnapshot(); }
+            @Override public long sessionEpoch() { return Statistics.sessionEpoch(); }
             @Override public CenterData.Settings settings() {
                 FightTracker tracker=tracker();
                 return tracker==null?null:tracker.centerSettings();

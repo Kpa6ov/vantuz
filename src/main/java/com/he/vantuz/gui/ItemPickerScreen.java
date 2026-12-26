@@ -25,7 +25,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 /** Single pick returns to the caller; list mode toggles in place and preserves its viewport. */
-public class ItemPickerScreen extends Screen {
+public class ItemPickerScreen extends VantuzGlassScreen {
     private static final int CELL = 22;
     private static final Map<Screen, View> LAST_VIEW = new WeakHashMap<>();
     private record View(String query, int first) {}
@@ -128,9 +128,10 @@ public class ItemPickerScreen extends Screen {
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         UiFont.setScale(1f);
-        context.fill(0, 0, width, height, multi() ? 0x6A000000 : 0xB4000000);
+        context.fill(0, 0, width, height, 0x6A000000);
+        if (multi()) glassWindow(context, left() - 12, panelY(), panelW(), panelH(), mouseX, mouseY, 1f);
+        else glassWindow(context, 4, 2, width - 8, height - 4, mouseX, mouseY, 1f);
         if (multi()) {
-            Theme.panel(context, left() - 12, panelY(), panelW(), panelH(), Theme.RADIUS + 2, Theme.BACKGROUND);
             UiFont.TAB_BOLD.draw(context, textRenderer, "Предметы SpearSwap", left(), panelY() + 10, Theme.TEXT);
             UiFont.SMALL.drawRight(context, textRenderer, "Esc", left() + listW(), panelY() + 12, Theme.TEXT_DIM);
         } else UiFont.TAB_BOLD.draw(context, textRenderer, "Выбор предмета", left(), 12, Theme.TEXT);

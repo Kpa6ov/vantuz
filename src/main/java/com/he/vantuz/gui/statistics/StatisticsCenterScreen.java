@@ -2,6 +2,7 @@ package com.he.vantuz.gui.statistics;
 
 import com.he.vantuz.gui.HudEditScreen;
 import com.he.vantuz.gui.Theme;
+import com.he.vantuz.gui.VantuzGlassScreen;
 import com.he.vantuz.gui.ThemeScreen;
 import com.he.vantuz.gui.UiFont;
 import net.minecraft.client.gui.Click;
@@ -23,8 +24,8 @@ import java.util.function.Consumer;
 import static com.he.vantuz.gui.statistics.CenterShellLayout.*;
 import static org.lwjgl.glfw.GLFW.*;
 
-/** Local, read-only view over the active account's snapshot. No collection or widget activation here. */
-public final class StatisticsCenterScreen extends Screen implements CenterUi.Host {
+/** Local, read-only view over all account snapshots. No collection or widget activation here. */
+public final class StatisticsCenterScreen extends VantuzGlassScreen implements CenterUi.Host {
     private static final String[] NAV = {"Обзор", "Сражения", "Противники", "Аналитика", "Настройки"};
     private static final String[] ICON = {"\ue871", "\uea30", "\ue7ef", "\ue8e5", "\ue429"};
     private static final String[] PERIOD_LABELS = {"7 дней", "30 дней", "Всё время"};
@@ -39,7 +40,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
     private final Clock clock;
     private DeepLink pendingFight;
     private record DeepLink(String account, String server, String id) {}
-    private final CenterShellSelection selection = new CenterShellSelection();
+    private final CenterShellSelection selection;
     private final CenterShellState state = new CenterShellState();
     private final CenterAnalytics analytics = new CenterAnalytics();
     private final CenterHistory history = new CenterHistory();
@@ -71,10 +72,13 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         this.selection.period(0);
     }
 
-    StatisticsCenterScreen(Screen parent, Clock clock) {
+    StatisticsCenterScreen(Screen parent, Clock clock) { this(parent, clock, new CenterShellSelection()); }
+
+    StatisticsCenterScreen(Screen parent, Clock clock, CenterShellSelection selection) {
         super(Text.literal("Statistics Center"));
         this.parent = parent;
         this.clock = clock;
+        this.selection = selection;
         active[0] = 1;
     }
 
@@ -122,9 +126,10 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         if (pendingFight != null) {
             var target = pendingFight;
             pendingFight = null;
-            if (view.snapshot().available() && view.snapshot().accountId().equals(target.account())) {
+            if (view.snapshot().available()) {
                 for (var fight : view.fights()) {
-                    if (fight.id().equals(target.id()) && fight.server().equals(target.server())) {
+                    if (fight.id().equals(target.id()) && fight.server().equals(target.server())
+                            && CenterData.ownerId(view.snapshot(), fight).equals(target.account())) {
                         history.openFight(fight);
                         break;
                     }
@@ -189,7 +194,9 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         float old = UiFont.scale();
         UiFont.setScale(layout.scale());
         try {
-            c.fill(0, 0, width, height, Theme.alpha(Theme.BACKGROUND, 250));
+            c.fill(0, 0, width, height, 0x6A000000);
+            glassWindow(c, layout.x(0), layout.y(0), layout.x(layout.w())-layout.x(0),
+                    layout.y(layout.h())-layout.y(0), mouseX, mouseY, layout.scale());
             Rect panel = new Rect(0, 0, layout.w(), layout.h());
             if (layout.scale() * client.getWindow().getScaleFactor() < .7999f) {
                 if (drawn == Layer.PAGE)
@@ -247,10 +254,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
     private void chrome(CenterUi ui) {
         boolean compact = layout.compact();
         int w = layout.w(), h = layout.h();
-        int bg = opaque(Theme.BACKGROUND);
-        ui.box(0, 0, w, h, 20, opaque(Theme.SLIDER_BG));
-        ui.box(1, 1, w-2, h-2, 19, bg);
-        int side = Theme.mix(bg, 0xff000000, .095f);
+        int side = 0x310c1827;
         if (compact) {
             ui.pushClip(1, 1, w-2, 64);
             try { ui.box(1, 1, w-2, h-2, 19, side); }
@@ -286,8 +290,11 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
 
         int left = layout.bodyX(), top = layout.bodyY();
         ui.text(left, top-69, tab == 0 ? "Общая статистика" : NAV[tab], 660, 23, Theme.TEXT);
-        String subtitle = tab == 4 ? "Параметры статистики и виджетов" : selection.dates();
-        ui.text(left, top-37, subtitle, 700, 12, Theme.TEXT_DIM);
+        String subtitle = tab == 4 ? "Параметры статистики и виджетов"
+                : CenterShellSelection.scope(view.snapshot()) + " · " + selection.dates();
+        int subtitleWidth = tab == 4 ? 700 : layout.server().x() - left - 12;
+        ui.text(left, top-37, subtitle, subtitleWidth, 12, Theme.TEXT_DIM);
+        if (ui.hover(left, top-40, subtitleWidth, 19) && ui.textWidth(subtitle, 12) > subtitleWidth) tooltip(subtitle);
         if (tab != 4) filters(ui);
     }
 
@@ -314,7 +321,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
             icon(ui, "\ue7fd", r.x()+18, r.cy(), Theme.ACCENT);
         }
         ui.text(r.x()+46, r.y()+4, name, r.w()-46, 13, Theme.TEXT);
-        ui.text(r.x()+46, r.y()+23, "Профиль игрока", r.w()-46, 11, Theme.TEXT_DIM);
+        ui.text(r.x()+46, r.y()+23, "Активный профиль", r.w()-46, 11, Theme.TEXT_DIM);
         if (ui.hover(r.x(), r.y(), r.w(), r.h()) && ui.textWidth(name, 13) > r.w()-46) tooltip(name);
     }
 
@@ -371,8 +378,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         Rect b = layout.menu();
         List<String> options = selection.servers();
         int rows = Math.min(MENU_ROWS, options.size());
-        ui.box(b.x(), b.y(), b.w(), 8 + rows*34, 10, opaque(Theme.SLIDER_BG));
-        ui.box(b.x()+1, b.y()+1, b.w()-2, 6 + rows*34, 9, opaque(Theme.SURFACE));
+        ui.glass(b.x(), b.y(), b.w(), 8 + rows*34, 10);
         for (int j = 0; j < rows; j++) {
             int index = first+j, y = b.y()+4+34*j;
             String value = options.get(index), label = serverLabel(value);
@@ -404,8 +410,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         int w = Math.min(layout.w()-24, ui.textWidth(hint, 12)+24);
         int x = Math.clamp(ui.mx()+12, 8, layout.w()-w-8);
         int y = Math.clamp(ui.my()+36 <= layout.h() ? ui.my()+10 : ui.my()-35, 4, layout.h()-34);
-        ui.box(x, y, w, 30, 8, Theme.BORDER);
-        ui.box(x+1, y+1, w-2, 28, 7, opaque(Theme.SURFACE));
+        ui.glass(x, y, w, 30, 8);
         ui.text(x+12, y+10, hint, w-24, 12, Theme.TEXT);
     }
 

@@ -63,6 +63,15 @@ java {
     targetCompatibility = JavaVersion.VERSION_21
 }
 
+tasks.register('inventoryHelperCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.extras.InventoryHelperCheck'
+    enableAssertions = true
+}
+
+check.dependsOn inventoryHelperCheck
+
 tasks.register('attackTimingCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
@@ -71,6 +80,15 @@ tasks.register('attackTimingCheck', JavaExec) {
 }
 
 check.dependsOn attackTimingCheck
+
+tasks.register('syncCooldownCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.combat.SyncCooldownCheck'
+    enableAssertions = true
+}
+
+check.dependsOn syncCooldownCheck
 
 tasks.register('silentAimCheck', JavaExec) {
     dependsOn testClasses
@@ -133,6 +151,7 @@ def clientChatChecks = [
         clientChatPresenceCheck     : 'com.he.vantuz.relay.ClientChatPresenceCheck',
         clientChatVisibilityCheck   : 'com.he.vantuz.relay.ClientChatVisibilityCheck',
         clientChatPeerCardCheck     : 'com.he.vantuz.gui.ClientChatPeerCardCheck',
+        clientChatNavigationCheck   : 'com.he.vantuz.gui.ClientChatNavigationCheck',
         clientChatRetryCheck        : 'com.he.vantuz.relay.ClientChatRetryCheck',
         clientChatRoomsCheck        : 'com.he.vantuz.relay.ClientChatRoomsCheck',
         clientChatNotificationsCheck: 'com.he.vantuz.gui.ClientChatNotificationsCheck',
@@ -244,6 +263,7 @@ def statisticsChecks = [
         fightTrackerCheck    : 'com.he.vantuz.module.render.FightTrackerCheck',
         statisticsHudCheck   : 'com.he.vantuz.module.render.StatisticsHudCheck',
         statisticsCheck      : 'com.he.vantuz.statistics.StatisticsCheck',
+        accountStorageCheck  : 'com.he.vantuz.statistics.AccountStorageCheck',
         centerShellCheck     : 'com.he.vantuz.gui.statistics.CenterShellCheck',
         centerDataCheck      : 'com.he.vantuz.gui.statistics.CenterDataCheck',
         centerAnalyticsCheck : 'com.he.vantuz.gui.statistics.CenterAnalyticsCheck',
@@ -306,3 +326,65 @@ tasks.register('legacyVantuzMigrationCheck', JavaExec) {
 }
 
 tasks.named('check') { dependsOn(tasks.named('legacyVantuzMigrationCheck')) }
+
+tasks.register('commandProbeCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.misc.CommandProbeCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('commandProbeCheck')) }
+
+def liquidChecks = [
+    liquidWindowCheck: 'com.he.vantuz.gui.LiquidWindowCheck',
+    liquidPagesCheck: 'com.he.vantuz.gui.LiquidPagesCheck',
+    liquidDataPagesCheck: 'com.he.vantuz.gui.statistics.LiquidDataPagesCheck',
+    liquidHudBoardCheck: 'com.he.vantuz.gui.LiquidHudBoardCheck',
+    liquidHudHistoryCheck: 'com.he.vantuz.gui.LiquidHudHistoryCheck',
+    liquidAppearanceCheck: 'com.he.vantuz.gui.LiquidAppearanceCheck',
+    liquidThemePersistenceCheck: 'com.he.vantuz.config.LiquidThemePersistenceCheck',
+    liquidCatalogLayoutCheck: 'com.he.vantuz.gui.LiquidCatalogLayoutCheck',
+    liquidInspectorCheck: 'com.he.vantuz.gui.LiquidInspectorCheck',
+]
+liquidChecks.each { name, entryPoint ->
+    def task = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(task) }
+}
+
+tasks.register('hudEditorStateCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.gui.HudEditorStateCheck'
+    enableAssertions = true
+}
+check.dependsOn hudEditorStateCheck
+['hudMagnifierCheck':'com.he.vantuz.gui.HudMagnifierCheck',
+ 'hudChromeCheck':'com.he.vantuz.gui.HudChromeCheck'].each { name, entry ->
+    def task = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entry
+        enableAssertions = true
+    }
+    check.dependsOn task
+}
+tasks.register('hudSearchCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.gui.HudSearchCheck'
+    enableAssertions = true
+}
+check.dependsOn hudSearchCheck
+tasks.register('hudLensHeightCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.gui.HudLensHeightCheck'
+    enableAssertions = true
+}
+check.dependsOn hudLensHeightCheck

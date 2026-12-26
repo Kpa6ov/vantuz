@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Account roster: add nicknames, connect, switch, disconnect. */
-public class MultiaccScreen extends Screen {
+public class MultiaccScreen extends VantuzGlassScreen {
     private static final int CARD_W = 284;
     private static final int CARD_H = 232;
     private static final int ROW_H = 16;
@@ -202,8 +202,7 @@ public class MultiaccScreen extends Screen {
             return;
         }
 
-        context.fill(cardX, cardY, cardX + CARD_W, cardY + CARD_H, Theme.BACKGROUND);
-        Theme.border(context, cardX, cardY, CARD_W, CARD_H, Theme.BORDER);
+        glassWindow(context, cardX, cardY, CARD_W, CARD_H, mouseX, mouseY, 1f);
         UiFont.TAB_BOLD.draw(context, textRenderer, "Multiacc", cardX + 8, cardY + 7, Theme.TEXT);
         UiFont.BODY.draw(context, textRenderer, "Server", cardX + 8, cardY + 30, Theme.TEXT_DIM);
 
@@ -250,8 +249,7 @@ public class MultiaccScreen extends Screen {
             return;
         }
         int menuHeight = menuLabels.size() * MENU_ROW_H + 4;
-        context.fill(menuX, menuY, menuX + menuWidth, menuY + menuHeight, Theme.BACKGROUND);
-        Theme.border(context, menuX, menuY, menuWidth, menuHeight, Theme.BORDER);
+        LiquidSurface.drawCompact(context, menuX, menuY, menuWidth, menuHeight, Theme.RADIUS, 1f);
         for (int index = 0; index < menuLabels.size(); index++) {
             int rowY = menuY + 2 + index * MENU_ROW_H;
             boolean hovered = mouseX >= menuX && mouseX < menuX + menuWidth && mouseY >= rowY && mouseY < rowY + MENU_ROW_H;

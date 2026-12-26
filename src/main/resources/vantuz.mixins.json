@@ -5,6 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "AbstractBlockStateMixin",
+    "AnchorPlacementMixin",
+    "AnchorUpdateMixin",
     "AbstractTextureAccessor",
     "GlyphAtlasTextureMixin",
     "BossBarHudAccessor",
@@ -26,6 +28,8 @@
     "EntityTargetingMarginMixin",
     "GameRendererMixin",
     "HeldItemRendererMixin",
+    "HandledScreenMixin$InventoryInput",
+    "HandledScreenMixin$WindowFocus",
     "KeyboardMixin",
     "PerfectDelayUseKeyMixin",
     "SpearSlotChangeMixin",

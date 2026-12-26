@@ -83,11 +83,17 @@ public final class HudAppearance {
         draw(c, x, y, w, h, 255);
     }
 
+    /** Local panel strength multiplied by the animation fade; it never fades the content. */
+    public float panelOpacity(int alpha) {
+        return Math.clamp(alpha, 0, 255) / 255f * opacity.get().floatValue() / 100f;
+    }
+
     public void draw(DrawContext c, int x, int y, int w, int h, int alpha) {
-        int color = tint.get() == 0 ? Theme.BACKGROUND : tint.get();
-        int r = radius.get().intValue();
-        Theme.rounded(c, x, y, w, h, r, Theme.alpha(color, (int)Math.round(alpha * opacity.get() / 100)));
-        for (int i = 0; i < border.get().intValue() && 2*i < Math.min(w,h); i++)
-            Theme.border(c, x+i, y+i, w-2*i, h-2*i, Math.max(0, r-i), Theme.alpha(Theme.TEXT, alpha * 34 / 255));
+        float localOpacity = panelOpacity(alpha);
+        if (localOpacity <= 0f || w <= 0 || h <= 0) return;
+        // Panel Color is an RGB choice; the independently saved opacity and toast fade own alpha.
+        int rgb = tint.get();
+        LiquidSurface.drawCompact(c, x, y, w, h, radius.get().intValue(), localOpacity,
+                rgb == 0 ? 0 : rgb | 0xff000000, border.get().intValue());
     }
 }

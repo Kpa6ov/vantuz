@@ -53,6 +53,27 @@ public final class ClickGuiTabBarCheck {
                         }
                     }
                 }
+                // Approved 2.0 header: 164px brand, 575px tab strip, and exactly three tools.
+                try (var brandIn=Files.newInputStream(Path.of("src/main/resources/assets/vantuz/font/inter_semibold.ttf"));
+                     var iconIn=Files.newInputStream(Path.of("src/main/resources/assets/vantuz/font/material_icons_outlined.otf"))) {
+                    var brand=Font.createFont(Font.TRUETYPE_FONT,brandIn);
+                    var icon=Font.createFont(Font.TRUETYPE_FONT,iconIn);
+                    check(icon.canDisplayUpTo("\uE1C6\uE430\uE51C\uE429\uE5CD\uE9B0\uE7FD\uE2C7\uE24B\uE3F4\uE30C")==-1,"visible header glyphs");
+                    for(int[] dim:new int[][]{{980,600,1},{1264,681,2},{1920,1080,2},{1920,1080,3},{1920,1080,4},{2560,1440,1}})
+                        for(float zoom:new float[]{.8f,1f,1.15f,1.3f}) {
+                            var v=new LiquidWindow().layout((dim[0]+dim[2]-1)/dim[2],(dim[1]+dim[2]-1)/dim[2],dim[2],zoom);
+                            var m=GuiMetrics.of(v.scale());
+                            int[] a=advances(g,font,12f,m.u,dim[2],LABELS);
+                            int[] weighted=Arrays.stream(a).map(i->i+m.dp(21)).toArray();
+                            bar.layoutLiquid(v.atX(191),v.atX(766),v.atY(17),m.dp(36),weighted);
+                            verify(bar,a,v.atX(191),v.atX(766),true);
+                            for(int i=0;i<a.length;i++)check(bar.width(i)>=a[i]+m.dp(16)+m.dp(6)+m.dp(4),"tab text and icon fit");
+                            int brandWidth=advances(g,brand,20f,m.u,dim[2],new String[]{"Vantuz"})[0];
+                            int versionWidth=advances(g,font,10f,m.u,dim[2],new String[]{"1.1.0"})[0];
+                            check(v.atX(67)+brandWidth+m.dp(10)+versionWidth<=v.atX(187),"brand/version fit");
+                            check(v.atX(766)<=v.atX(839)&&v.atX(871)<=v.atX(875)&&v.atX(907)<=v.atX(917)&&v.atX(918)<=v.atX(928)&&v.atX(960)<=v.x()+v.w(),"tools outside tabs, disjoint");
+                        }
+                }
                 // Synthetic constraints, including 0/1px, inflexible font widths and repeated resizes.
                 int[] a={44,53,43,69,46,25};
                 for(int room=500;room>=0;room--) {

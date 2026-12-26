@@ -149,7 +149,7 @@ final class ClientChatPeers {
             c.createNewRootLayer();
             menu = Rect.clamp(menu.x, menu.y, menu.w, menu.h, screenWidth, screenHeight);
             boolean usable = ClientChatJoin.available(MinecraftClient.getInstance(), selected);
-            Theme.panel(c, menu.x, menu.y, menu.w, menu.h, dp(7), Theme.alpha(Theme.SURFACE_ALT, 255));
+            LiquidSurface.drawCompact(c, menu.x, menu.y, menu.w, menu.h, dp(7), 1f);
             String action = usable ? JOIN : "Переход недоступен";
             UiFont.TAB_BOLD.drawCenteredY(c, tr, UiFont.TAB_BOLD.trim(tr, action, menu.w - 2 * pad),
                     menu.x + menu.w / 2, menu.y + menu.h / 2,
@@ -182,7 +182,7 @@ final class ClientChatPeers {
         var box = ClientChatPeerCard.place(panel.x, panel.x + panel.w, rowAnchor, gap,
                 width, h, min, screenWidth, screenHeight);
         if (box == null) return;
-        Theme.panel(c, box.x(), box.y(), box.w(), box.h(), dp(8), Theme.alpha(Theme.HEADER, 255));
+        LiquidSurface.drawCompact(c, box.x(), box.y(), box.w(), box.h(), dp(8), 1f);
         if (size > 0) {
             WorldIcon image = icon(address.isEmpty() ? "" : peer.iconBase64());
             c.drawTexture(RenderPipelines.GUI_TEXTURED, image.getTextureId(), box.x() + pad,

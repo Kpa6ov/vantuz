@@ -26,4 +26,19 @@ public enum StatisticsHudIcon {
                 CELL * ordinal() + INSET, CELL * (density - 1) + INSET,
                 size, size, pixels, pixels, WIDTH, HEIGHT, color);
     }
+
+    /** Thirteen monochrome, tintable symbols. This sheet does not alter FightTracker's original UVs. */
+    enum Compact {
+        SWORD, SKULL, TREND, CUP, BOLT, PERCENT, TOTEM, TARGET, CROWN, CLOCK, RANGE, MISS, CHARGE;
+
+        private static final Identifier SHEET = Identifier.of("vantuz", "textures/gui/statistics_compact.png");
+        private static final int COLS = values().length, SIZE = 17;
+
+        void draw(DrawContext context, int x, int y, int color) {
+            float scale = MinecraftClient.getInstance().getWindow().getScaleFactor() * Math.abs(context.getMatrices().m00());
+            int pixels = SIZE * Math.clamp(Math.round(scale), 1, 4);
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, SHEET, x, y, CELL*ordinal()+INSET,
+                    CELL*(pixels/SIZE-1)+INSET, SIZE,SIZE,pixels,pixels,COLS*CELL,4*CELL,color);
+        }
+    }
 }

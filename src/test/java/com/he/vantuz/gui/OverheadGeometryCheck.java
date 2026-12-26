@@ -5,7 +5,7 @@ public final class OverheadGeometryCheck {
         int cases = 0;
         for (int width : new int[]{240, 480, 632, 960, 980}) for (float scale : new float[]{0.7f, 1f, 1.5f})
             for (int center : new int[]{-3, 5, width / 2, width - 5, width + 3})
-                for (int itemHeight : new int[]{0, 16, 45}) for (int plateHeight : new int[]{0, 17}) {
+                for (int itemHeight : new int[]{0, 16, 45}) for (int plateHeight : new int[]{0, 17, 26, 38}) {
                     int itemWidth = itemHeight == 0 ? 0 : 106;
                     int plateWidth = plateHeight == 0 ? 0 : 165;
                     var b = OverheadHud.place(center, 95, 2, width - 2,

@@ -1,223 +1,236 @@
 package com.he.vantuz.gui;
 
+import com.he.vantuz.gui.NameplateText.Rich;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.OrderedText;
+import net.minecraft.text.Text;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
-/** One measured row for both the live name tag and the inspector. No sample data here. */
+/** Shared measurement and painting for the live label and editor. Semantic text is never tinted by the glass. */
 public final class Nameplate {
-    private static final int PING_COLOR = 0xFF82E6A4;
-    private static final int HEART_COLOR = 0xFFFF747F;
-    private static final int DISTANCE_COLOR = 0xFFC3CBDA;
-    private static final String HEART = "♥";
-    private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]|[\\p{Cf}]");
-    private static final Pattern BREAKS = Pattern.compile("[\\p{Cc}\\p{Z}]+");
-
     private Nameplate() {}
-
-    public record Data(String name, String prefix, Integer ping, Float health, Double distance, boolean friend) {
-        public Data {
-            name = clean(name);
-            prefix = clean(prefix);
-            int nick = nickIndex(name, prefix);
-            if (nick >= 0) prefix = prefix.substring(0, nick).strip();
-            if (ping != null && ping < 0) ping = null;
-            if (health != null && (!Float.isFinite(health) || health < 0)) health = null;
-            if (distance != null && (!Double.isFinite(distance) || distance < 0)) distance = null;
+    /** Public module options; existing field switches remain independent of the selected mask. */
+    public record Options(int mode, boolean prefix, boolean suffix, float scale) {
+        public Options {
+            mode=Math.clamp(mode,0,2);
+            scale=Float.isFinite(scale)?Math.clamp(scale,.75f,1.25f):1f;
         }
     }
 
-    private static String clean(String value) {
-        if (value == null || value.isEmpty()) return "";
-        String plain = FORMATTING.matcher(value).replaceAll("");
-        return BREAKS.matcher(plain).replaceAll(" ").strip();
-    }
-
-    /** Require an actual nickname token, not a coincidental substring of a rank or alias. */
-    private static int nickIndex(String name, String value) {
-        if (name.isEmpty()) return -1;
-        for (int i = 0, end = value.length() - name.length(); i <= end; i++) {
-            if (value.regionMatches(true, i, name, 0, name.length())
-                    && (i == 0 || !word(value.codePointBefore(i)))
-                    && (i == end || !word(value.codePointAt(i + name.length())))) return i;
+    public static final class Data {
+        final NameplateText.Parts parts;
+        final Integer ping; final Float health; final Double distance; final boolean friend;
+        final float plateScale;
+        public Data(String name,String prefix,Integer ping,Float health,Double distance,boolean friend) {
+            this(example(name,prefix),ping,health,distance,friend,1f);
         }
-        return -1;
+        private Data(NameplateText.Parts parts,Integer ping,Float health,Double distance,boolean friend,float plateScale) {
+            this.parts=parts;this.ping=ping!=null && ping>=0?ping:null;
+            this.health=health!=null && Float.isFinite(health) && health>=0?health:null;
+            this.distance=distance!=null && Double.isFinite(distance) && distance>=0?distance:null;
+            this.friend=friend;this.plateScale=plateScale;
+        }
+        public static Data styled(String profileName,Text displayed,Text teamDecorated,Text tab,
+                                  boolean showPrefix,Integer ping,Float health,Double distance,boolean friend) {
+            return new Data(NameplateText.compose(profileName,displayed,teamDecorated,tab,showPrefix),ping,health,distance,friend,1f);
+        }
+        public static Data styled(String name,Text displayed,Text team,Text tab,Options options,
+                                  Integer ping,Float health,Double distance,boolean friend) {
+            var parts=NameplateText.compose(name,displayed,team,tab,options.prefix,options.suffix && options.mode!=2);
+            return new Data(parts,options.mode==0?ping:null,health,options.mode!=2?distance:null,friend,options.scale);
+        }
+        private static NameplateText.Parts example(String name,String prefix) {
+            var n=NameplateText.literal(name); var p=NameplateText.literal(prefix);
+            var duplicate=NameplateText.split(p,n.plain); if(duplicate!=null)p=duplicate.before();
+            if(p.substantive() && !Character.isWhitespace(p.plain.codePointBefore(p.plain.length())))p=p.plus(NameplateText.literal(" "));
+            return new NameplateText.Parts(p,n,Rich.EMPTY);
+        }
+        public String name(){return parts.name().plain;}
+        public String prefix(){return parts.before().plain;}
+        public Integer ping(){return ping;}
+        public Float health(){return health;}
+        public Double distance(){return distance;}
+        public boolean friend(){return friend;}
     }
-
-    private static boolean word(int codePoint) {
-        return Character.isLetterOrDigit(codePoint) || codePoint == '_';
+    public static String tabPrefix(String name,String display) {
+        var p=NameplateText.split(NameplateText.literal(display),name);return p==null?"":p.before().plain.strip();
     }
-
-    public static String tabPrefix(String name, String display) {
-        String plain = clean(display);
-        int nick = nickIndex(clean(name), plain);
-        return nick <= 0 ? "" : plain.substring(0, nick).strip();
-    }
-
     enum Part {
-        SIGNAL, PING, DIVIDER, PREFIX, NAME, HEART_ICON, HEALTH, DISTANCE;
-
+        PING, DIVIDER, PREFIX, NAME, SUFFIX, HEART_ICON, HEALTH, DISTANCE;
         int color(boolean friend) {
-            return switch (this) {
-                case SIGNAL, PING -> PING_COLOR;
-                case PREFIX -> Theme.ACCENT;
-                case NAME -> friend ? Theme.ACCENT : Theme.TEXT;
-                case HEART_ICON -> HEART_COLOR;
-                case HEALTH -> Theme.TEXT;
-                case DISTANCE -> DISTANCE_COLOR;
-                case DIVIDER -> 0x21FFFFFF;
+            return switch(this){
+                case PING -> 0xFF90F4AD;
+                case HEART_ICON -> 0xFFFF778E;
+                case DISTANCE -> 0xFFC7D2E7;
+                case DIVIDER -> 0x36FFFFFF;
+                case PREFIX,SUFFIX,NAME -> 0xFFFFFFFF;
+                case HEALTH -> 0xFFFFFFFF;
             };
         }
     }
+    record Ink(String text, OrderedText ordered, int width, int left, int top, int bottom) {
+        static final Ink EMPTY=new Ink("",OrderedText.EMPTY,0,0,0,0);
+    }
+    record Run(Part part,int x,int width,Ink ink,int color) {
+        String text(){return ink.text;}
+    }
+    public record Layout(int width,int height,float scale,int background,boolean friend,List<Run> runs,int inkTop,int inkBottom) {
+        private static final Layout EMPTY=new Layout(0,0,1,0,false,List.of(),0,0);
+    }
+    private static Ink measure(TextRenderer tr,Rich text,float s) {
+        if(text.empty())return Ink.EMPTY;
+        var ordered=text.ordered(); int advance=tr.getWidth(ordered);
+        // Resource packs can put ink above the vanilla 9px line or to the left of the pen.
+        var box=tr.prepare(ordered,0,0,0xffffffff,false,false,0).getScreenRect();
+        int left=box==null?0:Math.min(0,box.getLeft());
+        int right=box==null?advance:Math.max(advance,box.getRight());
+        int top=box==null?0:Math.min(0,box.getTop());
+        int bottom=box==null?tr.fontHeight:Math.max(tr.fontHeight,box.getBottom());
+        return new Ink(text.plain,ordered,(int)Math.ceil(Math.max(0,right-left)*s),left,top,bottom);
+    }
+    private static final Rich ELLIPSIS=NameplateText.literal("…");
+    private static Ink fit(TextRenderer tr,Rich text,float s,int budget) {
+        if(budget<=0 || text.empty())return Ink.EMPTY;
+        Ink full=measure(tr,text,s);
+        if(full.width<=budget)return full;
+        // Test actual ink bounds; a custom font can give spaces negative advances.
+        // The loop is bounded by the maximum source length. Return a fitting whole prefix,
+        // never a split surrogate nor a glyph whose ink extends past the box.
+        int lo=1, hi=text.plain.codePointCount(0,text.plain.length())-1; Ink best=Ink.EMPTY;
+        while(lo<=hi) {
+            int mid=(lo+hi)>>>1;int end=text.plain.offsetByCodePoints(0,mid);
+            Ink candidate=measure(tr,text.slice(0,end).plus(ELLIPSIS),s);
+            if(candidate.width<=budget){best=candidate;lo=mid+1;}else hi=mid-1;
+        }
+        if(best!=Ink.EMPTY)return best;
+        Ink first=measure(tr,text.slice(0,text.plain.offsetByCodePoints(0,1)),s);
+        return first.width<=budget?first:Ink.EMPTY;
+    }
+    private static final class Decoration {
+        final Rich text;
+        final List<NameplateText.Badge> badges;
+        final Ink minimum;
+        Decoration(TextRenderer tr,Rich text,float s) {
+            this.text=text; badges=NameplateText.badgeRanges(text);
+            minimum=measure(tr,NameplateText.badgeTail(text,badges,0,badges.size(),false),s);
+        }
+        Ink fit(TextRenderer tr,float s,int budget) {
+            if(budget<=0 || text.empty())return Ink.EMPTY;
+            Ink full=measure(tr,text,s);
+            if(full.width<=budget)return full;
+            if(badges.isEmpty())return Nameplate.fit(tr,text,s,budget);
 
-    record Run(Part part, int x, int width, String text) {}
-
-    public record Layout(int width, int height, float scale, int background, boolean friend, List<Run> runs) {
-        private static final Layout EMPTY = new Layout(0, 0, 1, 0, false, List.of());
+            // Give badges priority over an optional rank's initial characters. If even
+            // their compact form cannot fit, keep as many whole badges as the width allows.
+            Ink best=minimum.width<=budget?minimum:Ink.EMPTY;
+            if(best==Ink.EMPTY) {
+                int lo=1,hi=badges.size()-1;
+                while(lo<=hi) {
+                    int mid=(lo+hi)>>>1;
+                    Ink candidate=measure(tr,NameplateText.badgeTail(text,badges,0,mid,false),s);
+                    if(candidate.width<=budget){best=candidate;lo=mid+1;}else hi=mid-1;
+                }
+                return best==Ink.EMPTY?Nameplate.fit(tr,text,s,budget):best;
+            }
+            // Prefer original boundary spacing (including spaces before the nickname).
+            Ink spaced=measure(tr,NameplateText.badgeTail(text,badges,0,badges.size(),true),s);
+            if(spaced.width<=budget)best=spaced;
+            int lo=0,hi=text.plain.codePointCount(0,text.plain.length())-1;
+            while(lo<=hi) {
+                int mid=(lo+hi)>>>1;
+                int cut=NameplateText.badgeBoundary(badges,text.plain.offsetByCodePoints(0,mid));
+                Rich candidateText=text.slice(0,cut).plus(ELLIPSIS)
+                        .plus(NameplateText.badgeTail(text,badges,cut,badges.size(),true));
+                Ink candidate=measure(tr,candidateText,s);
+                if(candidate.width<=budget){best=candidate;lo=mid+1;}else hi=mid-1;
+            }
+            return best;
+        }
     }
 
-    public static Layout layout(TextRenderer tr, Data data, int opacity, float scale, int maxWidth) {
-        if (data == null || data.name.isEmpty() || maxWidth <= 0) return Layout.EMPTY;
-        scale = Float.isFinite(scale) ? Math.clamp(scale, 0.25f, 1.5f) : 1f;
-        float old = UiFont.scale();
-        try {
-            UiFont.setScale(scale / 1.5f);
-            return measure(tr, data, opacity, scale, maxWidth);
-        } finally {
-            UiFont.setScale(old);
-        }
+    // Center ink identically to native Minecraft at an unscaled GUI font size.
+    // Half a logical pixel at s=1 changes native atlas sampling at GUI scale 1.
+    static float textY(int top,int height,int inkTop,int inkBottom,float scale) {
+        float y=top+(height-(inkBottom-inkTop)*scale)*.5f-inkTop*scale;
+        return scale==1f?Math.round(y):y;
     }
-
-    private static Layout measure(TextRenderer tr, Data data, int opacity, float s, int maxWidth) {
-        int pad = Math.round(5 * s);
-        int gap = Math.round(4 * s);
-        int space = Math.round(2.4f * s);
-        int signal = Math.round(9 * s);
-        int divider = gap * 2 + 1;
-        int available = maxWidth - pad * 2;
-        String name = trim(tr, data.name, Math.min(available, Math.round(144 * s)));
-        if (name.isEmpty()) return Layout.EMPTY;
-        int nameWidth = UiFont.OVERHEAD.width(tr, name);
-        int budget = available - nameWidth;
-
-        // Reserve the identity first. Drop whole optional fields at tight edges, never units
-        // or a digit in a health/distance value. Only a text label can take an ellipsis.
-        String hp = data.health == null ? "" : decimal(data.health, false);
-        int heartWidth = hp.isEmpty() ? 0 : UiFont.OVERHEAD.width(tr, HEART);
-        int hpWidth = UiFont.OVERHEAD.width(tr, hp);
-        boolean health = hpWidth > 0 && heartWidth + space + hpWidth + divider <= budget;
-        if (health) budget -= heartWidth + space + hpWidth + divider;
-        String meters = data.distance == null ? "" : decimal(data.distance, true) + " м";
-        int metersWidth = UiFont.OVERHEAD.width(tr, meters);
-        int distanceGap = health ? gap : divider;
-        boolean distance = metersWidth > 0 && metersWidth + distanceGap <= budget;
-        if (distance) budget -= metersWidth + distanceGap;
-        String ping = data.ping == null ? "" : data.ping + " мс";
-        int pingWidth = UiFont.OVERHEAD.width(tr, ping);
-        boolean latency = pingWidth > 0 && signal + space + pingWidth + divider <= budget;
-        if (latency) budget -= signal + space + pingWidth + divider;
-        String prefix = trim(tr, data.prefix, Math.min(Math.round(64 * s), budget - gap));
-        int prefixWidth = UiFont.OVERHEAD.width(tr, prefix);
-
-        List<Run> row = new ArrayList<>(9);
-        int x = pad;
-        if (latency) {
-            row.add(new Run(Part.SIGNAL, x, signal, ""));
-            x += signal + space;
-            row.add(new Run(Part.PING, x, pingWidth, ping));
-            x += pingWidth;
-            row.add(new Run(Part.DIVIDER, x + gap, 1, ""));
-            x += divider;
+    public static Layout layout(TextRenderer tr, Data data,int opacity,float s,int maxWidth) {
+        if(tr==null||data==null||data.parts.name().empty()||maxWidth<=0)return Layout.EMPTY;
+        s=Float.isFinite(s)?Math.clamp(s,.25f,1.5f):1;
+        // HTML reference: 9px insets and 7px gaps at 1920×1009, native GUI scale 2.
+        int pad=Math.round(4.5f*s),gap=Math.round(3.5f*s),space=Math.round(1.75f*s),divider=2*gap+1;
+        float small=s*.82f;
+        int available=maxWidth-2*pad;
+        Ink hp=data.health==null?Ink.EMPTY:measure(tr,NameplateText.literal(healthText(data.health)),s);
+        Ink heart=hp.width>0?measure(tr,NameplateText.literal("♥"),s):Ink.EMPTY;
+        int hpWidth=heart.width+space+hp.width+divider;
+        Ink name=fit(tr,data.parts.name(),s,available-(hp.width>0?hpWidth:0));
+        boolean health=hp.width>0 && name.width>0;
+        if(name.width==0)name=fit(tr,data.parts.name(),s,available);
+        if(name.width==0)return Layout.EMPTY;
+        int budget=available-name.width-(health?hpWidth:0);
+        var before=new Decoration(tr,data.parts.before(),s);var after=new Decoration(tr,data.parts.after(),s);
+        int suffixReserve=after.minimum.width<=budget?after.minimum.width:0;
+        Ink prefix=before.fit(tr,s,Math.min(Math.max(Math.round(112*s),before.minimum.width),budget-suffixReserve));
+        budget-=prefix.width;
+        Ink suffix=after.fit(tr,s,Math.min(Math.max(Math.round(80*s),suffixReserve),budget));
+        budget-=suffix.width;
+        Ink meters=data.distance==null?Ink.EMPTY:measure(tr,NameplateText.literal(Math.round(data.distance)+"m"),small);
+        int distanceGap=health?gap:divider;
+        boolean distance=meters.width>0 && meters.width+distanceGap<=budget;
+        if(distance)budget-=meters.width+distanceGap;
+        Ink ping=data.ping==null?Ink.EMPTY:measure(tr,NameplateText.literal(data.ping+"ms"),small);
+        boolean latency=ping.width>0 && ping.width+divider<=budget;
+        var row=new ArrayList<Run>(10);int x=pad;
+        if(latency){
+            row.add(new Run(Part.PING,x,ping.width,ping,Part.PING.color(false)));x+=ping.width;
+            row.add(new Run(Part.DIVIDER,x+gap,1,Ink.EMPTY,Part.DIVIDER.color(false)));x+=divider;
         }
-        if (prefixWidth > 0) {
-            row.add(new Run(Part.PREFIX, x, prefixWidth, prefix));
-            x += prefixWidth + gap;
+        if(prefix.width>0){row.add(new Run(Part.PREFIX,x,prefix.width,prefix,-1));x+=prefix.width;}
+        row.add(new Run(Part.NAME,x,name.width,name,0xffffffff));x+=name.width;
+        if(suffix.width>0){row.add(new Run(Part.SUFFIX,x,suffix.width,suffix,-1));x+=suffix.width;}
+        if(health||distance){row.add(new Run(Part.DIVIDER,x+gap,1,Ink.EMPTY,Part.DIVIDER.color(false)));x+=divider;}
+        if(health){
+            row.add(new Run(Part.HEART_ICON,x,heart.width,heart,Part.HEART_ICON.color(false)));x+=heart.width+space;
+            row.add(new Run(Part.HEALTH,x,hp.width,hp,Part.HEALTH.color(false)));x+=hp.width;
         }
-        row.add(new Run(Part.NAME, x, nameWidth, name));
-        x += nameWidth;
-        if (health || distance) {
-            row.add(new Run(Part.DIVIDER, x + gap, 1, ""));
-            x += divider;
-        }
-        if (health) {
-            row.add(new Run(Part.HEART_ICON, x, heartWidth, HEART));
-            x += heartWidth + space;
-            row.add(new Run(Part.HEALTH, x, hpWidth, hp));
-            x += hpWidth;
-        }
-        if (distance) {
-            if (health) x += gap;
-            row.add(new Run(Part.DISTANCE, x, metersWidth, meters));
-            x += metersWidth;
-        }
-        int alpha = Math.round(Math.clamp(opacity, 0, 100) * 255f / 100);
-        return new Layout(x + pad, Math.round(17 * s), s, Theme.alpha(0x080A11, alpha),
-                data.friend, List.copyOf(row));
+        if(distance){if(health)x+=gap;row.add(new Run(Part.DISTANCE,x,meters.width,meters,Part.DISTANCE.color(false)));x+=meters.width;}
+        int top=0,bottom=tr.fontHeight;
+        for(var r:row){top=Math.min(top,r.ink.top);bottom=Math.max(bottom,r.ink.bottom);}
+        int height=Math.max(Math.round(13.5f*s),(int)Math.ceil((bottom-top+2)*s));
+        int alpha=Math.round(Math.clamp(opacity,0,100)*255f/100);
+        return new Layout(x+pad,height,s,alpha<<24,data.friend,List.copyOf(row),top,bottom);
     }
-
-    // Work in tenths: the render loop needs neither a Formatter nor the machine's locale.
-    private static String decimal(double number, boolean alwaysFraction) {
-        long tenths = Math.round(number * 10);
-        if (!alwaysFraction && tenths == 0 && number > 0) return "<0,1";
-        if (!alwaysFraction && tenths % 10 == 0) return Long.toString(tenths / 10);
-        return tenths / 10 + "," + tenths % 10;
+    private static String healthText(double number) {
+        long tenths=Math.round(number*10);
+        if(tenths==0&&number>0)return "<0.1";
+        if(tenths%10==0)return Long.toString(tenths/10);
+        return tenths/10+"."+tenths%10;
     }
-
-    /** The generic font trim works in UTF-16 units. Never split a surrogate in a server label. */
-    private static String trim(TextRenderer tr, String value, int width) {
-        if (width <= 0 || value.isEmpty()) return "";
-        if (UiFont.OVERHEAD.width(tr, value) <= width) return value;
-        int lo = 0;
-        int hi = value.codePointCount(0, value.length());
-        while (lo < hi) {
-            int mid = (lo + hi + 1) / 2;
-            String candidate = value.substring(0, value.offsetByCodePoints(0, mid)) + "…";
-            if (UiFont.OVERHEAD.width(tr, candidate) <= width) lo = mid;
-            else hi = mid - 1;
-        }
-        return lo == 0 ? "" : value.substring(0, value.offsetByCodePoints(0, lo)).stripTrailing() + "…";
-    }
-
-    public static void draw(DrawContext ctx, TextRenderer tr, Layout layout, int centerX, int bottom) {
-        if (layout == null || layout.height == 0) return;
-        int left = centerX - layout.width / 2;
-        int top = bottom - layout.height;
-        float s = layout.scale;
-        int radius = Math.round(4 * s);
-        Theme.rounded(ctx, left, top, layout.width, layout.height, radius, layout.background);
-        // Theme's outline is one GUI pixel; halve the alpha for the reference's fine .5px edge.
-        Theme.border(ctx, left, top, layout.width, layout.height, radius, 0x10FFFFFF);
-        float old = UiFont.scale();
-        try {
-            UiFont.setScale(s / 1.5f);
-            int baseline = UiFont.OVERHEAD.baselineInBox(top, layout.height);
-            for (Run run : layout.runs) {
-                int x = left + run.x;
-                int color = run.part.color(layout.friend);
-                switch (run.part) {
-                    case SIGNAL -> {
-                        int base = top + Math.round((layout.height + run.width) * 0.5f);
-                        int step = Math.max(2, Math.round(3 * s));
-                        int barWidth = Math.max(1, Math.min(step - 1, Math.round(2 * s)));
-                        for (int i = 0; i < 3 && i * step < run.width; i++) {
-                            int l = x + i * step;
-                            int r = Math.min(l + barWidth, x + run.width);
-                            ctx.fill(l, base - Math.max(1, Math.round((i + 1) * 3 * s)), r, base, color);
-                        }
-                    }
-                    case DIVIDER -> {
-                        int h = Math.round(8 * s);
-                        int y = top + (layout.height - h) / 2;
-                        ctx.fill(x, y, x + 1, y + h, color);
-                    }
-                    default -> UiFont.OVERHEAD.drawBaseline(ctx, tr, run.text, x, baseline, color);
+    public static void draw(DrawContext ctx,TextRenderer tr,Layout layout,int centerX,int bottom) {
+        if(layout==null||layout.height==0)return;
+        int left=centerX-layout.width/2, top=bottom-layout.height;
+        float s=layout.scale,opacity=(layout.background>>>24)/255f;
+        if(opacity>0) LiquidSurface.drawCompact(ctx,left,top,layout.width,layout.height,Math.round(4*s),opacity);
+        float y=textY(top,layout.height,layout.inkTop,layout.inkBottom,s);
+        for(Run run:layout.runs) {
+            int x=left+run.x;
+            switch(run.part) {
+                case DIVIDER -> {int h=Math.round(6.5f*s),dy=top+(layout.height-h)/2;ctx.fill(x,dy,x+1,dy+h,run.color);}
+                default -> {
+                    var m=ctx.getMatrices();m.pushMatrix();
+                    try {
+                        boolean small=run.part==Part.PING || run.part==Part.DISTANCE;
+                        float glyphScale=small?s*.82f:s;
+                        float baseline=small?textY(top,layout.height,run.ink.top,run.ink.bottom,glyphScale):y;
+                        m.translate(x-run.ink.left*glyphScale,baseline);m.scale(glyphScale,glyphScale);
+                        ctx.drawText(tr,run.ink.ordered,0,0,run.color,false);
+                    } finally {m.popMatrix();}
                 }
             }
-        } finally {
-            UiFont.setScale(old);
         }
     }
 }

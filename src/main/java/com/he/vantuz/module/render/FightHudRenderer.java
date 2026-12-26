@@ -180,9 +180,11 @@ final class FightHudRenderer {
 
     private void header(DrawContext c, int alpha, boolean left) {
         int radius = owner.appearance.radius.get().intValue();
-        int tint = Math.round(alpha * owner.appearance.opacity.get().floatValue() / 100);
-        Theme.gradient(c, 0, 0, WIDTH / 2, HEADER, radius, color(left, tint), 36, 0, true);
-        Theme.gradient(c, WIDTH / 2, 0, WIDTH / 2, HEADER, radius, color(!left, tint), 0, 36, true);
+        int tint = Math.round(255 * owner.appearance.panelOpacity(alpha));
+        if (tint > 0) {
+            Theme.gradient(c, 0, 0, WIDTH / 2, HEADER, radius, color(left, tint), 36, 0, true);
+            Theme.gradient(c, WIDTH / 2, 0, WIDTH / 2, HEADER, radius, color(!left, tint), 0, 36, true);
+        }
         UiFont clock = duel.result() == null ? NUMBER : NAME;
         String heading = clock.trim(null, heading(), 94);
         int baseline = clock.baselineInBox(0, HEADER);

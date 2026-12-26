@@ -531,29 +531,12 @@ final class SettingRow {
     }
 
     private void drawSlider(DrawContext context, int x, int y, int width, float ratio) {
-        int thickness = Math.max(1, m.dp(3));
-        int radius = m.radius(1);
-        Theme.rounded(context, x, y, width, thickness, radius, Theme.SLIDER_BG);
-        int filled = Math.round(width * Math.max(0, Math.min(1, ratio)));
-        if (filled > 2) {
-            Theme.rounded(context, x, y, filled, thickness, radius, Theme.ACCENT);
-        }
-        int knobSize = m.dp(14);
-        float knobRadius = knobSize / 2f;
-        float knobX = Math.max(x + knobRadius, Math.min(x + width - knobRadius, x + filled));
-        Theme.knob(context, Math.round(knobX), y + thickness / 2, knobSize, Theme.ACCENT);
+        LiquidControls.slider(context,x,y,width,Math.max(1,m.dp(3)),ratio,numberDrag || dragChannel>=0,true);
     }
 
     private void drawCheck(DrawContext context, int x, int y, int size, float value) {
-        int radius = m.radius(Theme.RADIUS <= 2 ? 1 : 3);
-        Theme.rounded(context, x, y, size, size, radius,
-                Theme.mix(Theme.SLIDER_BG, Theme.ACCENT, value));
-        if (value < 0.99f) {
-            Theme.border(context, x, y, size, size, radius,
-                    Theme.alpha(Theme.TEXT_DIM, Math.round(80f * (1f - value))));
-        }
-        Theme.check(context, x + 1, y + 1, Math.max(1, size - 2),
-                Theme.alpha(0xFF0B0C0F, Math.round(255f * value)));
+        int width=Math.max(size,m.dp(27));
+        LiquidControls.toggle(context,x+size-width,y,width,size,value,false,false,true);
     }
 
     private static String numberValue(NumberSetting number) {

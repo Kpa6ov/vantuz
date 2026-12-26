@@ -186,6 +186,10 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
     @Override public int widgetWidth() { return panel.width(); }
     @Override public int widgetHeight() { return panel.height(); }
 
+    public boolean hasEditorFight() {
+        return isEnabled() && (Statistics.recording() || timer.summaryAlpha(now()) > 0);
+    }
+
     @Override public void renderWidget(DrawContext context, boolean preview) {
         if (!preview && (!isEnabled() || mc.player == null || mc.options.hudHidden || mc.currentScreen != null)) return;
         long now = now();

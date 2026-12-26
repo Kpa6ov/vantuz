@@ -16,13 +16,36 @@ import static com.he.vantuz.module.render.StatisticsHudLayout.*;
 /** Passive view of the same lifetime counters as the Center. Not the inventory readout HudStats. */
 public final class StatisticsHud extends HudWidget {
     private static final String STYLE = "Вид статистики", SERVER = "Текущий сервер";
-    public final ModeSetting layout = add(new ModeSetting(STYLE, "Classic", "Classic", "Minimal", "Horizontal"));
+    private static final String GRID_NAME = "4 × 2", ROW_NAME = "В один ряд", ICON_NAME = "Иконки";
+    /** Display native Russian choices (including the editor's get()), but retain the existing wire values. */
+    public final ModeSetting layout = add(new ModeSetting(STYLE, GRID_NAME, GRID_NAME, ROW_NAME, ICON_NAME) {
+        private String visible(String id) {
+            return switch (id == null ? "" : id) {
+                case "Classic" -> GRID_NAME;
+                case "Horizontal" -> ROW_NAME;
+                case "Minimal" -> ICON_NAME;
+                default -> id;
+            };
+        }
+        @Override public void set(String id) { super.set(visible(id)); }
+        @Override public boolean is(String id) { return super.is(visible(id)); }
+        @Override public void fromJson(com.google.gson.JsonElement json) {
+            if (json != null && json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) set(json.getAsString());
+        }
+        @Override public com.google.gson.JsonElement toJson() {
+            return new com.google.gson.JsonPrimitive(switch (index()) {
+                case ROW -> "Horizontal";
+                case ICONS -> "Minimal";
+                default -> "Classic";
+            });
+        }
+    });
     public final BoolSetting currentOnly = add(new BoolSetting(SERVER, false));
     public final BoolSetting[] rows = new BoolSetting[FIELDS.length];
     public final KeybindSetting centerKey = add(StatisticsCenterEntry.binding());
 
     public StatisticsHud() {
-        super("Statistics HUD", "Накопительная статистика аккаунта по всем серверам или текущему.", 22, 22);
+        super("Statistics HUD", "Общая статистика локальных аккаунтов по всем серверам или текущему.", 22, 22);
         if (settings.get("HUD Anchor") instanceof ModeSetting anchor) anchor.set(HudAnchor.TOP_LEFT.label());
         appearance.opacity.set(92d);
         for (int i = 0; i < rows.length; i++) {
@@ -57,8 +80,8 @@ public final class StatisticsHud extends HudWidget {
     }
 
     public static String hint(String name) {
-        if (STYLE.equals(name)) return "Столбец с иконками, компактный список или горизонтальные показатели.";
-        if (SERVER.equals(name)) return "Только текущий сервер. Если выключено, учитываются все серверы аккаунта.";
+        if (STYLE.equals(name)) return "Сетка 4 × 2, показатели в один ряд или компактная сетка иконок. Узкое окно меняет только раскладку, не выбор полей.";
+        if (SERVER.equals(name)) return "Только текущий сервер. Если выключено, учитываются все серверы всех локальных аккаунтов.";
         for (Field field : FIELDS) if (field.label.equals(name)) return field.hint;
         return null;
     }
@@ -70,23 +93,24 @@ public final class StatisticsHud extends HudWidget {
     }
 
     private record Key(CenterData.Counts counts, long streak, long minutes, boolean available,
-                       int mode, int mask, int width, int height, int gui, float scale) {}
+                       int mode, int mask, int width, int height, int gui, float scale, int accounts, boolean incomplete, boolean currentOnly) {}
     private Key measured;
     private Plan plan;
 
     /** HudRenderer asks for width/height before applying the outer editor matrix. Never use last frame's size. */
     private Plan plan() {
         var window = mc.getWindow();
-        var summary = Statistics.summary(currentOnly.get());
+        var scope = Statistics.allSnapshot();
+        var summary = Statistics.allSummary(currentOnly.get());
         var key = new Key(summary.counts(), summary.streak(),
                 summary.playMillis() < 0 ? -1 : summary.playMillis() / 60_000, summary.available(),
                 layout.index(), mask(), window.getScaledWidth(), window.getScaledHeight(),
-                window.getScaleFactor(), renderScale());
+                window.getScaleFactor(), renderScale(), scope.accountCount(), scope.incomplete(), currentOnly.get());
         if (!key.equals(measured)) {
             float previous = UiFont.scale();
             try {
                 UiFont.setScale(1);
-                plan = measure(summary, key.mode, key.mask, key.width, key.height, key.scale);
+                plan = measure(summary, key.mode, key.mask, key.width, key.height, key.gui, key.scale, key.accounts, key.incomplete, key.currentOnly);
                 measured = key;
             } finally {
                 UiFont.setScale(previous);
@@ -110,29 +134,29 @@ public final class StatisticsHud extends HudWidget {
         try {
             UiFont.setScale(1);
             matrices.translate(left, top);
-            if (view.fit() < 1) matrices.scale(view.fit(), view.fit());
-            paint(context, view, measured.mode);
+            appearance.draw(context, 0, 0, view.widgetWidth(), view.widgetHeight());
+            // Use the rounded widget bounds used by HudBox: no separate hit/preview geometry.
+            matrices.scale(view.widgetWidth() / (float)view.width(), view.widgetHeight() / (float)view.height());
+            paint(context, view);
         } finally {
             matrices.popMatrix();
             UiFont.setScale(previous);
         }
     }
 
-    private void paint(DrawContext c, Plan view, int mode) {
+    private void paint(DrawContext c, Plan view) {
         var tr = mc.textRenderer;
-        appearance.draw(c, 0, 0, view.width(), view.height());
-        if (mode == CLASSIC) {
-            StatisticsHudIcon.HEADER.draw(c, PADDING, 12, 17, Theme.ACCENT);
-            UiFont.TITLE_BOLD.drawBaseline(c, tr, TITLE, PADDING + 17 + 8,
-                    UiFont.TITLE_BOLD.baselineInBox(12, TITLE_HEIGHT), Theme.TEXT);
-            c.fill(PADDING, DIVIDER, view.width() - PADDING, DIVIDER + 1, Theme.alpha(Theme.TEXT, 32));
-        }
-        int labelColor = Theme.mix(Theme.TEXT, Theme.TEXT_DIM, .22f);
-        UiFont label = labelFont(mode);
+        Theme.circle(c, view.padding()+3.5f, view.headY()+8, 3.5f, Theme.ACCENT);
+        HEAD.drawBaseline(c,tr,TITLE,view.padding()+14,HEAD.baselineInBox(view.headY(),16),Theme.TEXT);
+        LABEL.drawBaseline(c,tr,view.scope(),view.scopeX(),LABEL.baselineInBox(view.headY(),16),Theme.TEXT_DIM);
         for (Cell cell : view.cells()) {
-            if (mode != MINIMAL) cell.field().icon.draw(c, cell.iconX(), cell.iconY(), ICON, Theme.ACCENT);
-            label.drawBaseline(c, tr, cell.field().label, cell.labelX(), cell.labelY(), labelColor);
-            VALUE.drawBaseline(c, tr, cell.value(), cell.valueX(), cell.valueY(), Theme.TEXT);
+            if (cell.column() != 0)
+                c.fill(cell.x(),cell.y(),cell.x()+1,cell.y()+cell.h(),Theme.alpha(Theme.TEXT,35));
+            if (view.mode() != ROW) cell.field().icon.draw(c,cell.iconX(),cell.iconY(),Theme.ACCENT);
+            if (!cell.label().isEmpty())
+                LABEL.drawBaseline(c,tr,cell.label(),cell.labelX(),cell.labelY(),Theme.mix(Theme.TEXT,Theme.TEXT_DIM,.35f));
         }
+        UiFont.setScale(valueScale(view.mode()));
+        for (Cell cell : view.cells()) VALUE.drawBaseline(c,tr,cell.value(),cell.valueX(),cell.valueY(),Theme.TEXT);
     }
 }

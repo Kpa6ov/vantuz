@@ -32,7 +32,9 @@ final class Anim {
     }
 
     float value() {
-        float t = Math.min(1f, (System.nanoTime() - startNanos) / (durationMs * 1_000_000f));
+        int userDuration = LiquidAppearance.snapshot().animationMs();
+        if (userDuration == 0) { snap(to); return value; }
+        float t = Math.min(1f, (System.nanoTime() - startNanos) / (durationMs * (userDuration / 170f) * 1_000_000f));
         float eased = 1f - (1f - t) * (1f - t) * (1f - t);
         value = from + (to - from) * eased;
         return value;

@@ -7,7 +7,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 
 /** Presets, custom accent, opacity and UI sounds. Changes apply live. */
-public class ThemeScreen extends Screen {
+public class ThemeScreen extends VantuzGlassScreen {
     private int W = 400;
     private int H = 252;
 
@@ -55,7 +55,7 @@ public class ThemeScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         UiFont.setScale(1f);
         context.fill(0, 0, width, height, 0x6A000000);
-        Theme.panel(context, x, y, W, H, Theme.RADIUS + 2, Theme.BACKGROUND);
+        glassWindow(context, x, y, W, H, mouseX, mouseY, 1f);
 
         UiFont.TAB_BOLD.draw(context, textRenderer, "Тема интерфейса", x + 14, y + 10, Theme.TEXT);
         drawRight(context, "Esc", x + W - 14, y + 11, Theme.TEXT_DIM);
@@ -341,7 +341,7 @@ public class ThemeScreen extends Screen {
 
     @Override
     public void close() {
-        VantuzClient.CONFIG.save();
+        if (VantuzClient.CONFIG != null) VantuzClient.CONFIG.saveAppearance();
         client.setScreen(parent);
     }
 

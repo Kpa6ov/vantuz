@@ -40,6 +40,14 @@ public final class StaffWidget extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
+        drawRows(context, preview, true);
+    }
+
+    public void renderEditor(DrawContext context) {
+        drawRows(context, false, false);
+    }
+
+    private void drawRows(DrawContext context, boolean preview, boolean announce) {
         int x = screenX();
         if (preview) {
             setRows(2);
@@ -65,7 +73,7 @@ public final class StaffWidget extends HudWidget {
                 }
             }
         }
-        if (warning.get()) {
+        if (announce && warning.get()) {
             for (String name : found) {
                 if (announced.add(name)) {
                     com.he.vantuz.command.ChatCommands.reply("Стафф/ваниш: " + name);

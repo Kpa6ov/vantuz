@@ -10,6 +10,7 @@ import com.he.vantuz.gui.MultiaccScreen;
 import com.he.vantuz.module.combat.AimAssist;
 import com.he.vantuz.module.combat.AutoClicker;
 import com.he.vantuz.module.combat.Criticals;
+import com.he.vantuz.module.combat.CrystalAura;
 import com.he.vantuz.module.combat.FullCharge;
 import com.he.vantuz.module.combat.Hitboxes;
 import com.he.vantuz.module.combat.KillAura;
@@ -46,6 +47,7 @@ import com.he.vantuz.module.render.NoBlind;
 import com.he.vantuz.module.render.NoWeather;
 import com.he.vantuz.module.extras.DeathCoords;
 import com.he.vantuz.module.extras.HitMarker;
+import com.he.vantuz.module.extras.InventoryHelper;
 import com.he.vantuz.module.extras.InventoryMove;
 import com.he.vantuz.module.extras.MiddleClickPearl;
 import com.he.vantuz.module.extras.Nametags;
@@ -96,6 +98,7 @@ public final class ModuleManager {
     public void init() {
         register(new KillAura(), ModuleTag.ATTACK);
         register(new MaceKiller(), ModuleTag.ATTACK);
+        register(new CrystalAura(), ModuleTag.ATTACK);
         register(new Hitboxes(), ModuleTag.ATTACK);
         register(new AimAssist(), ModuleTag.ATTACK);
         register(new AutoClicker(), ModuleTag.ATTACK);
@@ -153,6 +156,7 @@ public final class ModuleManager {
         register(new Panic(), ModuleTag.UTILITY);
         register(new DebugShot(), ModuleTag.UTILITY);
         register(new InventoryMove(), ModuleTag.MOVEMENT);
+        register(new InventoryHelper(), ModuleTag.UTILITY);
         register(new ChatFilter(), ModuleTag.UTILITY);
         register(new ChatTimestamp(), ModuleTag.UTILITY);
         register(new AntiSpam(), ModuleTag.UTILITY);

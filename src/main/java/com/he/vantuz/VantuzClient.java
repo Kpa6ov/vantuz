@@ -76,7 +76,7 @@ public class VantuzClient implements ClientModInitializer {
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
                     @Override public Identifier getFabricId() { return Identifier.of(MOD_ID, "gallery_textures"); }
-                    @Override public void reload(ResourceManager manager) { com.he.vantuz.gallery.GalleryRuntime.reload(); }
+                    @Override public void reload(ResourceManager manager) { com.he.vantuz.gallery.GalleryRuntime.reload(); com.he.vantuz.gui.LiquidSurface.reload(); }
                 });
 
         // Created after the config so the active profile is known.
@@ -119,6 +119,7 @@ public class VantuzClient implements ClientModInitializer {
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudRenderer.render(context));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            com.he.vantuz.gui.LiquidSurface.release();
             try {
                 var chat = MODULES.get(com.he.vantuz.module.extras.ClientChat.class);
                 if (chat != null && chat.isEnabled()) chat.onDisable();

@@ -17,9 +17,10 @@ import java.util.Objects;
 final class CenterShellSelection {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"));
     private CenterData.Source source;
+    private long epoch;
     private CenterData.Snapshot snapshot;
     private CenterData.View view;
-    private int period = 7;
+    private int period = 0;
     private String server = "";
     private List<String> options = List.of("");
     private String dates = "";
@@ -29,11 +30,13 @@ final class CenterShellSelection {
         CenterData.Snapshot data = next.snapshot();
         ZoneId zone = clock.getZone();
         Instant now = clock.instant();
-        boolean account = source != next || snapshot == null || snapshot.available() != data.available()
+        long selectedEpoch = next.sessionEpoch();
+        boolean account = source != next || epoch != selectedEpoch || snapshot == null || snapshot.available() != data.available()
                 || !snapshot.accountId().equals(data.accountId()) || !snapshot.accountName().equals(data.accountName());
         boolean changed = account || snapshot.revision() != data.revision();
         if (account) {
             source = next;
+            epoch = selectedEpoch;
             server = "";
         }
         if (!changed && view != null && period == view.periodDays() && server.equals(view.server())
@@ -63,7 +66,8 @@ final class CenterShellSelection {
         var a = previous.snapshot();
         var b = view.snapshot();
         return a.available() == b.available() && a.accountId().equals(b.accountId())
-                && a.accountName().equals(b.accountName()) && a.servers().equals(b.servers())
+                && a.accountName().equals(b.accountName()) && a.accountCount() == b.accountCount()
+                && a.incomplete() == b.incomplete() && a.servers().equals(b.servers())
                 && previous.periodDays() == view.periodDays() && previous.server().equals(view.server())
                 && previous.zone().equals(view.zone()) && previous.from().equals(view.from())
                 && previous.to().equals(view.to()) && previous.fights().equals(view.fights());
@@ -84,6 +88,19 @@ final class CenterShellSelection {
         server = value;
     }
 
+    static String scope(CenterData.Snapshot snapshot) {
+        return "Все аккаунты · " + snapshot.accountCount()
+                + (snapshot.incomplete() ? " · неполные данные" : "");
+    }
+
+    static String ownerLabel(CenterData.Snapshot snapshot, CenterData.Fight fight) {
+        if (!fight.ownerName().isBlank()) return fight.ownerName();
+        String id = CenterData.ownerId(snapshot, fight);
+        if (!id.isEmpty() && id.equals(snapshot.accountId()) && !snapshot.accountName().isBlank())
+            return snapshot.accountName();
+        return id.isEmpty() ? "Неизвестный аккаунт" : "Аккаунт · " + id.substring(0, Math.min(8, id.length()));
+    }
+
     static String dateRange(CenterData.View v) {
         if (!v.snapshot().available()) return "Данные статистики недоступны";
         String range;
@@ -94,9 +111,9 @@ final class CenterShellSelection {
             range = a.equals(b) ? date(b, true) : date(a, a.getYear() != b.getYear()) + " — " + date(b, true);
             if (v.periodDays() == 0) range = "Всё время · " + range;
         }
-        if (v.partial() && v.snapshot().retainedFrom() != null)
-            range += v.snapshot().retainedFrom().isAfter(v.to()) ? " · История неполная"
-                    : " · История с " + date(v.snapshot().retainedFrom(), true);
+        LocalDate retained = v.snapshot().retainedFrom(v.server());
+        if (retained != null && (v.periodDays() == 0 || v.from().isBefore(retained)))
+            range += retained.isAfter(v.to()) ? " · История неполная" : " · История с " + date(retained, true);
         return range;
     }
 

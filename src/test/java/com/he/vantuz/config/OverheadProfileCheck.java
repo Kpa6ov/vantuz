@@ -54,6 +54,9 @@ public final class OverheadProfileCheck {
             base.gear.itemArmor.set(false);
             base.names.plateOpacity.set(10d);
             base.names.ping.set(false);
+            base.names.settings.get("NameplateMode").fromJson(new com.google.gson.JsonPrimitive("Мини"));
+            base.names.settings.get("ServerSuffix").fromJson(new com.google.gson.JsonPrimitive(true));
+            base.names.settings.get("NameplateScale").fromJson(new com.google.gson.JsonPrimitive(125));
             require(base.config.loadProfile("empty_gear").startsWith("Loaded"), "read empty");
             require(base.gear.itemFilter(kind).get().isEmpty(), "empty means no labels");
             require(base.gear.itemHudScale.get() == 145d && base.gear.itemArmor.get(), "missing appearance defaults");
@@ -62,12 +65,20 @@ public final class OverheadProfileCheck {
             var restarted = Setup.open(dir);
             require(restarted.gear.itemFilter(kind).get().isEmpty(), "empty survives file restart");
             require(restarted.gear.itemHudScale.get() == 145d && restarted.names.plateOpacity.get() == 10d, "scale/alpha persist");
+            require(restarted.names.settings.get("NameplateMode").toJson().getAsString().equals("Мини")
+                    && restarted.names.settings.get("ServerSuffix").toJson().getAsBoolean()
+                    && restarted.names.settings.get("NameplateScale").toJson().getAsInt()==125,
+                    "hidden suffix choice and explicit scale survive save and restart");
             require(restarted.config.loadProfile("old_gear").startsWith("Loaded"), "read old gear");
             require(restarted.gear.itemFilter(kind).get().equals(ItemPanel.defaults(kind)), "absent filter means defaults");
             require(restarted.gear.itemHudScale.get() == 100d && !restarted.gear.panel.get(), "old panel flag survives");
             require(restarted.config.loadProfile("old_names").startsWith("Loaded"), "read old names");
             require(restarted.names.plateOpacity.get() == 82d && restarted.names.ping.get()
                     && !restarted.names.distance.get() && !restarted.gear.panel.get(), "preserve old flags and other profile half");
+            require(restarted.names.settings.get("NameplateMode").toJson().getAsString().equals("Компакт")
+                    && !restarted.names.settings.get("ServerSuffix").toJson().getAsBoolean()
+                    && restarted.names.settings.get("NameplateScale").toJson().getAsInt()==100,
+                    "legacy compact appearance defaults after another profile");
             require(!restarted.gear.isEnabled() && !restarted.names.isEnabled(), "layers remained disabled");
             Files.writeString(mixedLegacy, """
                     {"modules":{"PlayerESP":{"enabled":false,"settings":{

@@ -47,6 +47,19 @@ public final class GalleryLinksCheck {
             throw new AssertionError("clock rolled back before this fight's day");
         if (GalleryLinks.resolve(snapshot,link,true,Instant.EPOCH.plusNanos(1)) != row)
             throw new AssertionError("exact accessible historical row should resolve");
-        System.out.println("GalleryLinksCheck PASS: " + (probes+3) + " assertions");
+        // Same fight ID and same server on two distinct owner files: neither the outcome nor the link can collide.
+        var twin = new CenterData.Fight(fight.toString(), Instant.EPOCH, 0, server, CenterData.Outcome.LOSS,
+                side, List.of(), List.of());
+        var second = new CenterData.Snapshot(other.toString(), "", true, 1, List.of(server),
+                List.of(twin), List.of(), Map.of(), null);
+        var all = CenterData.aggregate(List.of(second), snapshot, 2, false);
+        var a = GalleryLinks.resolve(all, link, true);
+        var b = GalleryLinks.resolve(all, new GalleryLibrary.FightLink(other,server,fight),true);
+        if (all.fights().size()!=2 || a==null || b==null || a==b || !a.ownerId().equals(account.toString())
+                || !b.ownerId().equals(other.toString()) || b.outcome()!=CenterData.Outcome.LOSS)
+            throw new AssertionError("owner + server + fight is the gallery key");
+        if (GalleryLinks.resolve(all,new GalleryLibrary.FightLink(other,transfer,fight),true)!=null)
+            throw new AssertionError("owner match cannot override wrong server");
+        System.out.println("GalleryLinksCheck PASS: " + (probes+5) + " assertions");
     }
 }

@@ -68,22 +68,34 @@ public class Notifications extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
+        paintEntries(context, preview, false);
+    }
+
+    /** Previewing never expires, removes or adds notifications to the producer's queue. */
+    public boolean renderEditor(DrawContext context) {
+        return paintEntries(context, false, true);
+    }
+
+    private boolean paintEntries(DrawContext context, boolean preview, boolean editor) {
         if (preview) {
-            String first = "Уведомления включены", second = "Профиль сохранён";
+            String first = "Пример уведомления", second = "Предпросмотр HUD";
             lastWidth = Math.max(measure(first), measure(second));
             setRows(2);
             pill(context, screenX(), screenY(), first, 255, 0.85f);
             pill(context, screenX(), screenY() + HudStyle.HEIGHT + ROW_GAP, second, 170, 0.4f);
-            return;
+            return false;
         }
         long now = System.currentTimeMillis();
         List<Entry> snapshot;
         synchronized (ENTRIES) {
-            ENTRIES.removeIf(entry -> now - entry.at > entry.lifetime);
-            snapshot = new ArrayList<>(ENTRIES);
+            if (editor) snapshot = ENTRIES.stream().filter(e -> now - e.at <= e.lifetime).toList();
+            else {
+                ENTRIES.removeIf(entry -> now - entry.at > entry.lifetime);
+                snapshot = new ArrayList<>(ENTRIES);
+            }
         }
         setRows(snapshot.size());
-        if (snapshot.isEmpty()) return;
+        if (snapshot.isEmpty()) return editor && paintEntries(context, true, false);
         lastWidth = snapshot.stream().mapToInt(e -> measure(e.text)).max().orElse(0);
         int x = screenX(), rowY = screenY();
         for (Entry entry : snapshot) {
@@ -94,6 +106,7 @@ public class Notifications extends HudWidget {
             pill(context, x, rowY, entry.text, alpha, Math.clamp(1f - age / (float)entry.lifetime, 0f, 1f));
             rowY += HudStyle.HEIGHT + ROW_GAP;
         }
+        return true;
     }
 
     private int measure(String text) {
@@ -110,6 +123,9 @@ public class Notifications extends HudWidget {
         int textX = HudStyle.textX(context, iconX, HudStyle.Icon.BELL);
         int width = HudStyle.pillWidth(HudStyle.Icon.BELL, UiFont.HUD.width(tr, shown));
         appearance.draw(context, x, y, width, HudStyle.HEIGHT, alpha);
+        int plateAlpha = Math.round(255 * appearance.panelOpacity(alpha));
+        if (plateAlpha > 0) Theme.rounded(context, iconX-1, y+2, HudStyle.ICON+2, HudStyle.HEIGHT-4, 4,
+                fade(Theme.alpha(Theme.ACCENT, 35), plateAlpha));
         int bottom = y + HudStyle.HEIGHT - 2;
         context.fill(x + 4, bottom, x + 4 + Math.round((width - 8) * remaining), bottom + 1,
                 fade(Theme.ACCENT, alpha));

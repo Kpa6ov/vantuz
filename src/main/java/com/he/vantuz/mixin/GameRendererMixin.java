@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class GameRendererMixin {
     @Inject(method = "render", at = @At("HEAD"))
     private void vantuz$onFrame(RenderTickCounter tickCounter, boolean tick, CallbackInfo info) {
+        com.he.vantuz.gui.LiquidSurface.beginFrame(tick);
         if (VantuzClient.MODULES != null) {
             VantuzClient.MODULES.onFrame();
         }

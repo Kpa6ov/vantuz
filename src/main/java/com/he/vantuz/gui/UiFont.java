@@ -47,6 +47,9 @@ public enum UiFont {
     /** HUD icon glyphs at the mockup "iconSize"; one em advance per glyph. */
     ICONS("icons", 13.0f),
     FA("fa", 8.5f),
+    LIQUID_WORDMARK("semibold", 63f),
+    LIQUID_BRAND("semibold", 20f),
+    LIQUID_NAV("medium", 12f),
     CROSS_TITLE("semibold", 23f),
     CROSS_LOGO("icons", 27f),
     CROSS_ICON("icons", 18f),
@@ -95,7 +98,7 @@ public enum UiFont {
 
     /** Compacts the type when the 980x600 panel has to shrink. */
     public static void setScale(float value) {
-        uiScale = Math.max(0.05f, Math.min(1f, value));
+        uiScale = Math.max(0.05f, Math.min(1.3f, value));
     }
 
     public static float scale() {

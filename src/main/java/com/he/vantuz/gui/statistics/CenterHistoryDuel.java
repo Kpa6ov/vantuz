@@ -76,7 +76,7 @@ final class CenterHistoryDuel {
         if (y + 414 >= top) {
             int left = swapped ? style.opponentColor() : style.selfColor();
             int right = swapped ? style.selfColor() : style.opponentColor();
-            String me = view.snapshot().accountName().isBlank() ? "Ты" : view.snapshot().accountName();
+            String me = CenterShellSelection.ownerLabel(view.snapshot(), f);
             String other = opponent == null ? DASH : name(opponent.name());
             versus(ui, x, y + 101, swapped ? other : me, swapped ? me : other, left, right, duration(f.durationMs()));
             Side enemy = opponent == null ? null : opponent.side();

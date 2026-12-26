@@ -168,7 +168,6 @@ public class MediaPlayer extends HudWidget {
     private int renderedX, renderedY;
     private String renderedKey;
     private float collapsed;
-    private final TransitionPanel transitionPanel = new TransitionPanel();
     private final MediaMotion motion = new MediaMotion();
     private final Artwork liveArt = new Artwork("media_cover");
     private final Artwork demoArt = new Artwork("media_preview");
@@ -189,7 +188,6 @@ public class MediaPlayer extends HudWidget {
             stopHelper();
             clearCover();
             demoArt.clear();
-            transitionPanel.clear();
             for (TextGlyph glyph : TEXT_CACHE.values()) destroy(glyph.id());
             for (TextGarbage glyph : TEXT_GARBAGE) destroy(glyph.id());
             TEXT_CACHE.clear();
@@ -370,6 +368,9 @@ public class MediaPlayer extends HudWidget {
         }
         return geometry;
     }
+
+    /** Cached bridge metadata only. Querying the editor must never probe the OS. */
+    public boolean hasEditorTrack() { return !title.isEmpty(); }
 
     public int effectiveScalePercent() { return geometry().effectivePercent; }
     @Override public int widgetWidth() { return geometry().width; }
@@ -637,12 +638,8 @@ public class MediaPlayer extends HudWidget {
             matrices.translate(x, y);
             matrices.scale(l.scaleX, l.scaleY);
             int background = appearance.tint.get() == 0 ? Theme.BACKGROUND : appearance.tint.get();
-            if (l.collapsed > 0 && l.collapsed < 1) {
-                transitionPanel.draw(c, l.card, background, appearance.opacity.get().floatValue(),
-                        appearance.radius.get().intValue(), appearance.border.get().intValue());
-            } else {
-                appearance.draw(c, 0, 0, l.card.w(), l.card.h());
-            }
+            // The common surface also accepts animated dimensions without caching a mask per size.
+            appearance.draw(c, 0, 0, l.card.w(), l.card.h());
             if (l.empty) {
                 label(c, new MediaLayout.Rect(8, 6, 24, 24), "\uE405", Type.NOTE, .5f, Theme.ACCENT);
                 label(c, l.title, "Нет трека", Type.TITLE, 0f, Theme.TEXT_DIM);
@@ -771,66 +768,6 @@ public class MediaPlayer extends HudWidget {
             Theme.circle(c, 0, 0, 8, color);
         } finally {
             matrices.popMatrix();
-        }
-    }
-
-    /** Two white masks in one bounded nine-slice atlas. Only the radius or
-     * border can invalidate it; animated dimensions never become texture keys. */
-    private static final class TransitionPanel {
-        private static final int SIDE = 36, EDGE = 17, DENSITY = 4;
-        private final Identifier id = Identifier.of("vantuz", "media_transition");
-        private int key = -1;
-
-        void clear() {
-            if (key >= 0) destroy(id);
-            key = -1;
-        }
-
-        void draw(DrawContext c, MediaLayout.Rect card, int color, float opacity, int radius, int border) {
-            int wanted = radius * 4 + border;
-            if (wanted != key) {
-                clear();
-                BufferedImage masks = new BufferedImage(SIDE * DENSITY, 2 * SIDE * DENSITY,
-                        BufferedImage.TYPE_INT_ARGB);
-                Graphics2D g = masks.createGraphics();
-                try {
-                    g.scale(DENSITY, DENSITY);
-                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-                    g.setColor(java.awt.Color.WHITE);
-                    g.fillRoundRect(0, 0, SIDE, SIDE, radius * 2, radius * 2);
-                    for (int i = 0; i < border; i++) {
-                        int r = Math.max(0, radius - i), size = SIDE - 2 * i - 1;
-                        g.draw(new java.awt.geom.RoundRectangle2D.Float(i + .5f, SIDE + i + .5f,
-                                size, size, 2 * r, 2 * r));
-                    }
-                } finally {
-                    g.dispose();
-                }
-                upload(id, masks);
-                key = wanted;
-            }
-            slices(c, card, 0, Theme.alpha(color, Math.round(255 * opacity / 100)));
-            if (border > 0) slices(c, card, SIDE, Theme.alpha(Theme.TEXT, 34));
-        }
-
-        private void slices(DrawContext c, MediaLayout.Rect card, int offset, int color) {
-            for (int row = 0; row < 3; row++) {
-                int y = row == 0 ? 0 : row == 1 ? EDGE : card.h() - EDGE;
-                int v = row == 0 ? 0 : row == 1 ? EDGE : SIDE - EDGE;
-                for (int col = 0; col < 3; col++) {
-                    if (offset > 0 && row == 1 && col == 1) continue;
-                    int x = col == 0 ? 0 : col == 1 ? EDGE : card.w() - EDGE;
-                    int u = col == 0 ? 0 : col == 1 ? EDGE : SIDE - EDGE;
-                    c.drawTexture(RenderPipelines.GUI_TEXTURED, id, x, y,
-                            u * DENSITY, (offset + v) * DENSITY,
-                            col == 1 ? card.w() - EDGE * 2 : EDGE,
-                            row == 1 ? card.h() - EDGE * 2 : EDGE,
-                            (col == 1 ? SIDE - EDGE * 2 : EDGE) * DENSITY,
-                            (row == 1 ? SIDE - EDGE * 2 : EDGE) * DENSITY,
-                            SIDE * DENSITY, 2 * SIDE * DENSITY, color);
-                }
-            }
         }
     }
 

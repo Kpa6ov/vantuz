@@ -52,7 +52,7 @@ public final class OverheadHud {
     public static Bounds draw(DrawContext ctx, TextRenderer tr, int centerX, int bottom,
                               float scale, List<ItemStack> six, ItemPanel.Options opts,
                               Nameplate.Data tag, int opacity, int left, int right) {
-        return drawImpl(ctx, tr, centerX, bottom, scale, six, opts, tag, opacity, left, right, false, false, false);
+        return drawImpl(ctx, tr, centerX, bottom, scale, six, opts, tag, opacity, left, right, false, false, false, tag==null?scale:tag.plateScale);
     }
 
     public static Bounds drawSample(DrawContext ctx, TextRenderer tr, int centerX, int bottom,
@@ -65,7 +65,7 @@ public final class OverheadHud {
     public static Bounds drawSample(DrawContext ctx, TextRenderer tr, int centerX, int bottom,
                                     float scale, List<ItemStack> six, ItemPanel.Options opts,
                                     Nameplate.Data tag, int opacity, int left, int right, boolean high) {
-        return drawImpl(ctx, tr, centerX, bottom, scale, six, opts, tag, opacity, left, right, true, high, false);
+        return drawImpl(ctx, tr, centerX, bottom, scale, six, opts, tag, opacity, left, right, true, high, false, tag==null?scale:tag.plateScale);
     }
 
     public static Bounds drawSampleCentered(DrawContext ctx, TextRenderer tr, int centerX, int centerY,
@@ -76,32 +76,35 @@ public final class OverheadHud {
         scale = Math.clamp(scale, 0.25f, 1.5f);
         int room = Math.max(1, right - left);
         int resultHeight;
+        float plateScale = tag == null ? scale : tag.plateScale;
         for (int attempt = 0; ; attempt++) {
             var gear = opts == null || six == null ? null : ItemPanel.layoutSample(tr, six, opts, scale, high);
-            var plate = tag == null ? null : Nameplate.layout(tr, tag, opacity, scale, 4096);
+            var plate = tag == null ? null : Nameplate.layout(tr, tag, opacity, plateScale, 4096);
             var bounds = place(centerX, 0, left, right, gear == null ? 0 : gear.width(),
                     plate == null ? 0 : plate.width(), gear == null ? 0 : gear.height(),
                     plate == null ? 0 : plate.height(), scale);
             resultHeight = bounds.height;
-            if (attempt == 2 || scale <= 0.25f || (bounds.width <= room && resultHeight <= maxHeight)) break;
+            if (attempt == 2 || (scale <= 0.25f && plateScale <= 0.25f) || (bounds.width <= room && resultHeight <= maxHeight)) break;
             float fit = Math.min(room / (float) Math.max(1, bounds.width),
                     Math.max(1, maxHeight) / (float) Math.max(1, resultHeight));
-            scale = Math.max(0.25f, scale * Math.min(fit, 0.98f));
+            float shrink = Math.min(fit, 0.98f);
+            scale = Math.max(0.25f, scale * shrink);
+            plateScale = Math.max(0.25f, plateScale * shrink);
         }
-        return drawSample(ctx, tr, centerX, centerY + resultHeight / 2, scale, six, opts, tag, opacity, left, right, high);
+        return drawImpl(ctx, tr, centerX, centerY + resultHeight / 2, scale, six, opts, tag, opacity, left, right, true, high, false, plateScale);
     }
 
     private static Bounds drawImpl(DrawContext ctx, TextRenderer tr, int centerX, int bottom,
                                    float scale, List<ItemStack> six, ItemPanel.Options opts,
                                    Nameplate.Data tag, int opacity, int left, int right,
-                                   boolean sample, boolean high, boolean keepOnScreen) {
+                                   boolean sample, boolean high, boolean keepOnScreen, float plateScale) {
         if (!Float.isFinite(scale)) scale = 1f;
         scale = Math.clamp(scale, sample ? 0.25f : 0.7f, 1.5f);
         int width = Math.max(1, right - left);
         var gear = opts == null || six == null ? null : sample
                 ? ItemPanel.layoutSample(tr, six, opts, scale, high)
                 : ItemPanel.layout(tr, six, opts, scale);
-        var plate = tag == null ? null : Nameplate.layout(tr, tag, opacity, scale, width);
+        var plate = tag == null ? null : Nameplate.layout(tr, tag, opacity, plateScale, width);
         var bounds = place(centerX, bottom, left, right, gear == null ? 0 : gear.width(),
                 plate == null ? 0 : plate.width(), gear == null ? 0 : gear.height(),
                 plate == null ? 0 : plate.height(), scale);
@@ -117,7 +120,8 @@ public final class OverheadHud {
 
     private static boolean available(MinecraftClient client) {
         return client != null && client.world != null && client.player != null
-                && client.options != null && !client.options.hudHidden && !HudEditor.isOpen();
+                && client.options != null && !client.options.hudHidden
+                && (!HudEditor.isOpen() || client.currentScreen instanceof HudEditScreen);
     }
 
     private static float[] anchor(AbstractClientPlayerEntity player, float delta, int width, int height) {
@@ -149,6 +153,14 @@ public final class OverheadHud {
                         client.getWindow().getScaledWidth(), client.getWindow().getScaledHeight()) != null;
     }
 
+    /** Same entity projection and eligibility as the vanilla-label replacement, never a saved HUD anchor. */
+    static void renderEditorWorld(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!(mc.currentScreen instanceof HudEditScreen) || !HudEditor.isOpen()) return;
+        var modules = com.he.vantuz.VantuzClient.MODULES;
+        if (modules != null) renderWorld(ctx, mc, modules.get(PlayerESP.class), modules.get(Nametags.class));
+    }
+
     public static void renderWorld(DrawContext ctx, MinecraftClient client, PlayerESP esp, Nametags tags) {
         if (!available(client) || (esp == null || !esp.isEnabled()) && (tags == null || !tags.isEnabled())) return;
         int width = ctx.getScaledWindowWidth(), height = ctx.getScaledWindowHeight();
@@ -172,7 +184,7 @@ public final class OverheadHud {
             }
             drawImpl(ctx, client.textRenderer, Math.round(p[0]), y, scale,
                     gear ? PlayerESP.equipment(player) : null, options, tag, opacity,
-                    2, width - 2, false, false, tag != null);
+                    2, width - 2, false, false, tag != null, tag==null?scale:tag.plateScale);
         }
     }
 }

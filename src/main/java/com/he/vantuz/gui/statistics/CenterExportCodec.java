@@ -25,7 +25,7 @@ final class CenterExportCodec {
             "date", "server", "opponent", "result", "durationSeconds", "hits", "enemyHits",
             "distance", "distanceApprox", "enemyDistance", "enemyDistanceApprox", "damage", "damageApprox",
             "taken", "takenApprox", "combo", "enemyCombo", "totems", "enemyTotems", "kills", "deaths",
-            "manualClicks", "manualHits", "miss", "noMiss", "fullCharge", "both", "opponents");
+            "manualClicks", "manualHits", "miss", "noMiss", "fullCharge", "both", "opponents", "localAccount");
     private static final Pattern PRIVATE = Pattern.compile(
             "(?iu)[/\\\\]|[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}"
             + "|(?:password|passwd|secret|token|key|auth|bearer|session|cookie|пароль|токен)\\s*[:= ]"
@@ -48,10 +48,15 @@ final class CenterExportCodec {
         } else {
             out.write("{\"battles\":[");
         }
+        // Per-export, non-identifying ordinal: distinguish owners without disclosing UUIDs or account names.
+        var owners = new java.util.HashMap<String,Integer>();
         int index = 0;
         for (Fight fight : rows) {
             if (!valid.getAsBoolean()) throw new IOException("Выгрузка отменена");
             JsonObject row = row(fight);
+            String owner = CenterData.ownerId(view.snapshot(), fight);
+            Integer ordinal = owner.isEmpty() ? null : owners.computeIfAbsent(owner, k -> owners.size() + 1);
+            row.addProperty("localAccount", ordinal);
             if (csv) {
                 for (int i = 0; i < FIELDS.size(); i++) {
                     if (i != 0) out.write(';');
