@@ -404,3 +404,11 @@ tasks.register('hitboxesCheck', JavaExec) {
     enableAssertions = true
 }
 check.dependsOn hitboxesCheck
+
+tasks.register('espComfortCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.render.EspComfortCheck'
+    enableAssertions = true
+}
+check.dependsOn espComfortCheck

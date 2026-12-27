@@ -120,8 +120,68 @@ final class SettingHints {
                 default -> of(name);
             };
         }
-        if (owner instanceof com.he.vantuz.module.render.PlayerESP && name.equals("Range")) {
-            return "На каком расстоянии показывать экипировку и рамки игроков.";
+        if (owner instanceof com.he.vantuz.module.render.PlayerESP) {
+            return switch (name) {
+                case "Range" -> "На каком расстоянии показывать рамки и ItemPanel. 0 — без ограничения.";
+                case "Fill" -> "Плотность заливки рамки, %. 0 — без заливки (только контур).";
+                case "Line Width" -> "Толщина контура рамки.";
+                case "Through Walls" -> "Рисовать рамки поверх стен. Если выключить, рамка скрывается за блоками.";
+                case "Invisible" -> "Показывать невидимых игроков: рамки и ItemPanel. Цвет рамки берётся из Invisible Color.";
+                case "Invisible Color" -> "Цвет рамки невидимых игроков; важнее цвета друга, радуги и RangeTint.";
+                case "Only Enemies" -> "Не показывать друзей совсем: ни рамку, ни ItemPanel. Остальные игроки считаются врагами.";
+                case "Box" -> "Заливка рамки; её плотность задаёт Fill.";
+                case "Outline" -> "Контур рамки.";
+                case "RangeTint" -> "Зелёный цвет, если игрок в пределах StrikeRange, иначе красный.";
+                case "StrikeRange" -> "Дальность удара для зелёного цвета RangeTint.";
+                case "Rainbow" -> "Переливающийся цвет рамки вместо EnemyColor и RangeTint.";
+                case "EnemyColor" -> "Цвет рамки игроков, которые не друзья.";
+                case "FriendColor" -> "Цвет рамки друзей (если не включён Only Enemies).";
+                case "ItemPanel" -> "Окно с экипировкой и зачарованиями над игроком.";
+                default -> of(name);
+            };
+        }
+        if (owner instanceof com.he.vantuz.module.render.ChestESP) {
+            return switch (name) {
+                case "Range" -> "Дистанция поиска сундуков, бочек, шалкеров и предметов. 0 — без ограничения (скан до 256 блоков).";
+                case "Chests" -> "Показывать сундуки и ловушки-сундуки.";
+                case "Barrels" -> "Показывать бочки.";
+                case "Shulkers" -> "Показывать шалкеры.";
+                case "Items" -> "Показывать выпавшие предметы.";
+                case "Color" -> "RGB задаёт цвет контура и заливки; прозрачность заливки — Fill.";
+                case "Fill" -> "Плотность заливки, %. 0 — только контур.";
+                case "Line Width" -> "Толщина контура.";
+                case "Through Walls" -> "Рисовать поверх стен; иначе рамки скрываются за блоками.";
+                case "Outline" -> "Рисовать контур; если выключить, останется только заливка (при Fill > 0).";
+                default -> of(name);
+            };
+        }
+        if (owner instanceof com.he.vantuz.module.render.StorageESP) {
+            return switch (name) {
+                case "Range" -> "Дистанция поиска контейнеров. 0 — без ограничения (скан до 256 блоков).";
+                case "Hoppers" -> "Показывать воронки.";
+                case "Furnaces" -> "Показывать печи, плавильни и коптильни.";
+                case "Dispensers" -> "Показывать раздатчики (без выбрасывателей).";
+                case "Droppers" -> "Показывать выбрасыватели.";
+                case "Color" -> "RGB задаёт цвет контура и заливки; прозрачность заливки — Fill.";
+                case "Fill" -> "Плотность заливки, %. 0 — только контур.";
+                case "Line Width" -> "Толщина контура.";
+                case "Through Walls" -> "Рисовать поверх стен; иначе рамки скрываются за блоками.";
+                case "Outline" -> "Рисовать контур; если выключить, останется только заливка (при Fill > 0).";
+                default -> of(name);
+            };
+        }
+        if (owner instanceof com.he.vantuz.module.render.Tracers) {
+            return switch (name) {
+                case "Range" -> "Дистанция до игроков, для которых рисуется стрелка. 0 — без ограничения.";
+                case "Radius" -> "Радиус кольца стрелок вокруг прицела.";
+                case "Color" -> "Цвет стрелки для обычных игроков.";
+                case "Only Offscreen" -> "Рисовать стрелку только если игрок вне экрана/поля зрения; для видимых на экране стрелка скрыта.";
+                case "Invisible" -> "Показывать невидимых игроков отдельным цветом; если выключить — не рисовать их.";
+                case "Invisible Color" -> "Цвет стрелки для невидимых игроков.";
+                case "Friend Color" -> "Цвет стрелки для друзей (Friends).";
+                case "Size" -> "Масштаб стрелки; точка стрелки остаётся на кольце.";
+                default -> of(name);
+            };
         }
         if (owner instanceof com.he.vantuz.module.combat.NoMiss) {
             return switch (name) {
