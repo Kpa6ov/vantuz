@@ -2,24 +2,22 @@ package com.he.vantuz.module.world;
 
 import com.he.vantuz.module.Category;
 import com.he.vantuz.module.Module;
+import com.he.vantuz.multi.MultiSessionManager;
 import com.he.vantuz.setting.BoolSetting;
-import com.he.vantuz.setting.ColorSetting;
-import com.he.vantuz.setting.NumberSetting;
 import com.he.vantuz.setting.StringListSetting;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
-import net.minecraft.client.render.DrawStyle;
 import net.minecraft.registry.Registries;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.world.debug.gizmo.GizmoDrawing;
+import net.minecraft.util.Identifier;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Hides every block that is not on the list and lets the listed blocks render with
+ * their normal model, culling, lighting and textures. No overlay boxes are drawn.
+ */
 public class XRay extends Module {
     public static XRay INSTANCE;
 
@@ -48,81 +46,88 @@ public class XRay extends Module {
             "minecraft:chest",
             "minecraft:trapped_chest",
             "minecraft:spawner")));
-    private final BoolSetting highlight = add(new BoolSetting("Highlight", true));
-    private final NumberSetting highlightRange = add(new NumberSetting("HighlightRange", 16, 8, 48, 4));
-    private final ColorSetting highlightColor = add(new ColorSetting("HighlightColor", 0x80FFAA00));
+    private final BoolSetting fullbright = add(new BoolSetting("Fullbright", true));
 
-    private Set<String> ids = new HashSet<>();
-    private final List<BlockPos> highlights = new ArrayList<>();
-    private long nextScan;
-    private BlockPos lastScanPos;
+    /** Immutable snapshot swapped as a whole: chunk builder threads read it without locks. */
+    private volatile Set<Block> visibleBlocks = Set.of();
+    private List<String> appliedBlocks = List.of();
+    private boolean chunksDirty;
+    private long chunkReloadAt;
 
     public XRay() {
         super("XRay", "Only renders selected blocks", Category.WORLD);
         INSTANCE = this;
-        rebuild();
+        applyBlocks();
+    }
+
+    /** Active only in the visible client; background sessions keep vanilla rendering. */
+    public boolean isActive() {
+        return isEnabled() && !MultiSessionManager.isBackground();
     }
 
     public boolean isVisible(Block block) {
-        return !isEnabled() || ids.contains(Registries.BLOCK.getId(block).toString());
+        return !isActive() || visibleBlocks.contains(block);
+    }
+
+    /** Selected blocks draw all faces even when a hidden neighbour would cull them. */
+    public boolean drawsFullFaces(BlockState state) {
+        return isActive() && visibleBlocks.contains(state.getBlock());
+    }
+
+    public boolean isFullbrightActive() {
+        return isActive() && fullbright.get();
     }
 
     @Override
-    public void onRender(WorldRenderContext context) {
-        if (!highlight.get() || mc.player == null || mc.world == null) {
+    public void onTick() {
+        if (!isActive()) {
             return;
         }
-        BlockPos playerPos = mc.player.getBlockPos();
-        long now = System.currentTimeMillis();
-        if (now >= nextScan || lastScanPos == null || lastScanPos.getSquaredDistance(playerPos) > 64.0) {
-            scan(playerPos);
-            nextScan = now + 2000;
-            lastScanPos = playerPos;
-        }
-        if (highlights.isEmpty()) {
-            return;
-        }
-
-        int color = highlightColor.get();
-        try (GizmoDrawing.CollectorScope scope = context.worldRenderer().startDrawingGizmos()) {
-            for (BlockPos pos : highlights) {
-                GizmoDrawing.box(new Box(pos), DrawStyle.stroked(color, 1.5f)).ignoreOcclusion();
-            }
+        syncBlocks();
+        if (chunksDirty && System.currentTimeMillis() >= chunkReloadAt) {
+            chunksDirty = false;
+            reloadChunks();
         }
     }
 
-    private void scan(BlockPos center) {
-        highlights.clear();
-        int radius = highlightRange.get().intValue();
-        double limit = (double) radius * radius;
-        for (BlockPos pos : BlockPos.iterateOutwards(center, radius, radius, radius)) {
-            if (pos.getSquaredDistance(center) > limit) {
-                continue;
-            }
-            BlockState state = mc.world.getBlockState(pos);
-            if (!state.isAir() && isVisible(state.getBlock())) {
-                highlights.add(pos.toImmutable());
+    /**
+     * The Blocks list can be edited in the ClickGUI or loaded from a profile while
+     * the module is already on. Compare the list each tick and re-mesh the chunks
+     * only after edits settle (a short debounce), not on every key stroke.
+     */
+    private void syncBlocks() {
+        if (blocks.get().equals(appliedBlocks)) {
+            return;
+        }
+        applyBlocks();
+        chunksDirty = true;
+        chunkReloadAt = System.currentTimeMillis() + 150;
+    }
+
+    private void applyBlocks() {
+        appliedBlocks = List.copyOf(blocks.get());
+        Set<Block> resolved = new HashSet<>();
+        for (String entry : appliedBlocks) {
+            Identifier id = Identifier.tryParse(entry.trim());
+            if (id != null && Registries.BLOCK.containsId(id)) {
+                resolved.add(Registries.BLOCK.get(id));
             }
         }
+        visibleBlocks = Set.copyOf(resolved);
     }
 
     @Override
     public void onEnable() {
-        rebuild();
-        highlights.clear();
-        nextScan = 0;
+        // Apply a list loaded or edited while the module was off, then re-mesh once.
+        applyBlocks();
+        chunksDirty = false;
         reloadChunks();
     }
 
     @Override
     public void onDisable() {
-        highlights.clear();
-        nextScan = 0;
+        chunksDirty = false;
         reloadChunks();
-    }
-
-    private void rebuild() {
-        ids = new HashSet<>(blocks.get());
     }
 
     private void reloadChunks() {

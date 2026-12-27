@@ -8,4 +8,10 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface ClientPlayerEntityInvoker {
     @Invoker("getActiveItemSpeedMultiplier")
     float vantuz$getActiveItemSpeedMultiplier();
+
+    @Invoker("isBlockedFromSprinting")
+    boolean vantuz$isBlockedFromSprinting();
+
+    @Invoker("canSprint")
+    boolean vantuz$canSprint(boolean allowTouchingWater);
 }

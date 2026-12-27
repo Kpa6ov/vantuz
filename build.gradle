@@ -388,3 +388,11 @@ tasks.register('hudLensHeightCheck', JavaExec) {
     enableAssertions = true
 }
 check.dependsOn hudLensHeightCheck
+
+tasks.register('sprintCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.movement.SprintCheck'
+    enableAssertions = true
+}
+check.dependsOn sprintCheck

@@ -1,6 +1,7 @@
 package com.he.vantuz.mixin;
 
 import com.he.vantuz.module.render.Fullbright;
+import com.he.vantuz.module.world.XRay;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.SimpleOption;
 import net.minecraft.client.render.LightmapTextureManager;
@@ -19,10 +20,17 @@ public class LightmapTextureManagerMixin {
             target = "Lnet/minecraft/client/option/SimpleOption;getValue()Ljava/lang/Object;"))
     private Object vantuz$brightness(SimpleOption<?> option) {
         Fullbright fullbright = Fullbright.INSTANCE;
+        XRay xray = XRay.INSTANCE;
         MinecraftClient client = MinecraftClient.getInstance();
-        if (fullbright != null && fullbright.isEnabled() && client.options != null
-                && option == client.options.getGamma()) {
-            return fullbright.gammaValue();
+        if (client.options != null && option == client.options.getGamma()) {
+            // Existing Fullbright keeps its own gamma and precedence.
+            if (fullbright != null && fullbright.isEnabled()) {
+                return fullbright.gammaValue();
+            }
+            // XRay's own Fullbright (default on) only while XRay is active.
+            if (xray != null && xray.isFullbrightActive()) {
+                return 15.0;
+            }
         }
         return option.getValue();
     }
