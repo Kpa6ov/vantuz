@@ -1,12 +1,13 @@
 {
-    "version":  "1.1.3",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/vantuz/main/dist/vantuz-1.1.3.jar",
-    "sha256":  "9eb352c0f7b9d5e3774366437d2b9a3a91b266cbe5abb34bd28317ce392a6493",
+    "version":  "1.1.4",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/vantuz/main/dist/vantuz-1.1.4.jar",
+    "sha256":  "5c4f4d932b71b513c1992e477ee1f1f1873f900a1bb589d1a6e558b0ef7686fc",
     "notes":  "",
     "changes":  [
-                    "Xray: выбранные руды теперь получают полный свет и видны даже в полной темноте под землёй — гамма-хака Fullbright для этого не хватало.",
-                    "Freecam: тело больше не заморожено — физика обычная (падение, отбрасывание), подавляется только ввод движения; камера заякорена в точке включения со своим обзором, а occlusion-culling на время фрикама отключён, поэтому чанки под землёй не пропадают кусками.",
-                    "Hitboxes переработан по образцу Entity Bounds: отдельные Expand (margin прицела) и Attack Margin (расширение клиентской проверки дальности удара для оружия с ATTACK_RANGE), Range ограничивает и эффект, и визуал, фильтры Players/Mobs/Invisible/Only With Weapon, настройка отрисовки исходного и расширенного боксов, а также ESP с заливкой, сквозь стены и отдельным цветом для невидимок."
+                    "ESP стал удобнее: у PlayerESP, ChestESP, StorageESP и Tracers появились настройки Fill (0–100%), Line Width, Through Walls, Outline (где нужно) и Range 0 = без ограничения.",
+                    "PlayerESP: Only Enemies, отдельные Invisible / Invisible Color, исправлены цвета контура и заливки; ItemPanel для невидимок теперь следует настройке Invisible.",
+                    "StorageESP: переключатели типов контейнеров — Hoppers, Furnaces, Dispensers, Droppers.",
+                    "Tracers: Only Offscreen, Friend Color, Size и отдельный цвет для невидимок; подсказки для новых настроек."
                 ],
-    "built":  "2026-12-27 15:39"
+    "built":  "2026-12-27 16:03"
 }

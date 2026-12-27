@@ -1,5 +1,14 @@
 [
     {
+        "version":  "1.1.4",
+        "changes":  [
+                        "ESP стал удобнее: у PlayerESP, ChestESP, StorageESP и Tracers появились настройки Fill (0–100%), Line Width, Through Walls, Outline (где нужно) и Range 0 = без ограничения.",
+                        "PlayerESP: Only Enemies, отдельные Invisible / Invisible Color, исправлены цвета контура и заливки; ItemPanel для невидимок теперь следует настройке Invisible.",
+                        "StorageESP: переключатели типов контейнеров — Hoppers, Furnaces, Dispensers, Droppers.",
+                        "Tracers: Only Offscreen, Friend Color, Size и отдельный цвет для невидимок; подсказки для новых настроек."
+                    ]
+    },
+    {
         "version":  "1.1.3",
         "changes":  [
                         "Xray: выбранные руды теперь получают полный свет и видны даже в полной темноте под землёй — гамма-хака Fullbright для этого не хватало.",
