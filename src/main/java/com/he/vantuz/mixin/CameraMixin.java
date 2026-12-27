@@ -36,7 +36,7 @@ public abstract class CameraMixin {
             return;
         }
         setRotation(freecam.getViewYaw(), freecam.getViewPitch());
-        setPos(((Camera) (Object) this).getCameraPos().add(freecam.getOffset()));
+        setPos(freecam.getAnchor().add(freecam.getOffset()));
     }
 
     /**

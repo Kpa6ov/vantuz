@@ -11,6 +11,12 @@ import net.minecraft.entity.Entity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
+/**
+ * Detached camera. Only the movement input of the body is suppressed: gravity,
+ * knockback and every other vanilla player simulation keep running normally, so
+ * the body is not frozen in place. The camera itself is anchored in world space
+ * at the point where Freecam was enabled and flies with its own look direction.
+ */
 public class Freecam extends Module {
     public static Freecam INSTANCE;
 
@@ -22,20 +28,23 @@ public class Freecam extends Module {
     private float viewYaw;
     private float viewPitch;
 
-    private boolean frozen;
-    private ClientPlayerEntity frozenPlayer;
-    private ClientWorld frozenWorld;
-    private double frozenX;
-    private double frozenY;
-    private double frozenZ;
+    private boolean anchored;
+    private ClientPlayerEntity anchorPlayer;
+    private ClientWorld anchorWorld;
+    private Vec3d anchor = Vec3d.ZERO;
 
     public Freecam() {
-        super("Freecam", "Detached camera; the body stays in place", Category.RENDER);
+        super("Freecam", "Detached camera; only movement input is suspended", Category.RENDER);
         INSTANCE = this;
     }
 
     public Vec3d getOffset() {
         return offset;
+    }
+
+    /** World position of the camera anchor: the player's eye position at enable time. */
+    public Vec3d getAnchor() {
+        return anchor;
     }
 
     public float getViewYaw() {
@@ -49,7 +58,7 @@ public class Freecam extends Module {
     /** True while the camera belongs to this module in the active session. */
     public boolean isActive() {
         return isEnabled() && !MultiSessionManager.isBackground()
-                && mc.player != null && frozen && frozenPlayer == mc.player;
+                && mc.player != null && anchored && anchorPlayer == mc.player && anchorWorld == mc.world;
     }
 
     /** True while the player body must not receive movement/jump/sneak/sprint input. */
@@ -70,11 +79,9 @@ public class Freecam extends Module {
     @Override
     public void onEnable() {
         lastFrame = System.nanoTime();
-        offset = Vec3d.ZERO;
-        velocity = Vec3d.ZERO;
-        frozen = false;
-        frozenPlayer = null;
-        frozenWorld = null;
+        anchored = false;
+        anchorPlayer = null;
+        anchorWorld = null;
         if (mc.player != null) {
             anchor(mc.player);
             Camera camera = mc.gameRenderer == null ? null : mc.gameRenderer.getCamera();
@@ -90,48 +97,21 @@ public class Freecam extends Module {
         if (mc.player == null || MultiSessionManager.isBackground()) {
             return;
         }
-        if (!frozen || frozenPlayer != mc.player || frozenWorld != mc.world) {
+        if (!anchored || anchorPlayer != mc.player || anchorWorld != mc.world) {
             anchor(mc.player);
-            return;
         }
-        freeze(mc.player);
     }
 
-    /**
-     * Called from ClientPlayerEntityMixin at the end of tickMovement, before the
-     * movement packets are built. Restoring the position here is what keeps both
-     * the client and the server at the enable point.
-     */
-    public void freeze(ClientPlayerEntity player) {
-        if (!isEnabled() || MultiSessionManager.isBackground() || player == null || player != mc.player) {
-            return;
-        }
-        if (!frozen || frozenPlayer != player || frozenWorld != mc.world) {
-            anchor(player);
-            return;
-        }
-        player.setVelocity(Vec3d.ZERO);
-        player.setPosition(frozenX, frozenY, frozenZ);
-        player.lastX = frozenX;
-        player.lastY = frozenY;
-        player.lastZ = frozenZ;
-        player.lastRenderX = frozenX;
-        player.lastRenderY = frozenY;
-        player.lastRenderZ = frozenZ;
-    }
-
-    /** Captures the body position for a new player/world (join, respawn, dimension change). */
+    /** Captures the camera anchor for a new player/world (join, respawn, dimension change). */
     private void anchor(ClientPlayerEntity player) {
         offset = Vec3d.ZERO;
         velocity = Vec3d.ZERO;
-        frozenPlayer = player;
-        frozenWorld = mc.world;
-        frozenX = player.getX();
-        frozenY = player.getY();
-        frozenZ = player.getZ();
-        frozen = true;
+        anchorPlayer = player;
+        anchorWorld = mc.world;
+        anchor = player.getEyePos();
         viewYaw = player.getYaw();
         viewPitch = player.getPitch();
+        anchored = true;
     }
 
     @Override
@@ -170,8 +150,8 @@ public class Freecam extends Module {
     public void onDisable() {
         offset = Vec3d.ZERO;
         velocity = Vec3d.ZERO;
-        frozen = false;
-        frozenPlayer = null;
-        frozenWorld = null;
+        anchored = false;
+        anchorPlayer = null;
+        anchorWorld = null;
     }
 }

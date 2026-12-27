@@ -144,6 +144,29 @@ final class SettingHints {
                 default -> of(name);
             };
         }
+        if (owner instanceof com.he.vantuz.module.combat.Hitboxes) {
+            return switch (name) {
+                case "Expand" -> "На сколько блоков расширять хитбокс для наведения и рисовать боксы. Работает только в пределах Range, с учётом фильтров и Only With Weapon. Сервер видит исходный хитбокс.";
+                case "Attack Margin" -> "Добавка к допуску дальности оружия с компонентом ATTACK_RANGE: ваниль прибавляет её к максимальной дальности удара. Действует глобально, независимо от Range и Players/Mobs; сервер может проверять дальность.";
+                case "Range" -> "Максимальная дистанция от игрока до цели для Expand, боксов и ESP. 0 — без ограничения. На Attack Margin не влияет.";
+                case "Players" -> "Применять Expand и боксы к игрокам.";
+                case "Mobs" -> "Применять Expand и боксы к мобам.";
+                case "Only With Weapon" -> "Expand, Attack Margin и боксы работают, только если в основной руке предмет с компонентом ATTACK_RANGE. ESP от этого не зависит.";
+                case "Invisible" -> "Применять Expand и рисовать боксы у невидимых сущностей. ESP настраивается отдельно (ESP Invisible).";
+                case "Render" -> "Рисовать границы сущностей: белый исходный и цветной расширенный бокс. Можно выключить, оставив ESP.";
+                case "Original Box" -> "Рисовать тонкий белый бокс исходного размера рядом с расширенным (когда Expand больше нуля).";
+                case "Box Color" -> "Цвет контура расширенного бокса.";
+                case "Line Width" -> "Толщина линий боксов и контура ESP.";
+                case "ESP" -> "Заливка и контур сущностей. Работает независимо от Render и Only With Weapon.";
+                case "ESP Players Only" -> "ESP только для игроков. Если выключить, ESP рисуется и для мобов, предметов и других сущностей.";
+                case "ESP Invisible" -> "Показывать ESP у невидимых сущностей; цвет берётся из ESP Invisible Color.";
+                case "ESP Through Walls" -> "Рисовать ESP поверх стен, без проверки перекрытия. На боксы не влияет.";
+                case "ESP Fill" -> "Прозрачность заливки ESP в процентах. 0 — только контур.";
+                case "ESP Color" -> "Цвет ESP обычных сущностей.";
+                case "ESP Invisible Color" -> "Цвет ESP невидимых сущностей.";
+                default -> of(name);
+            };
+        }
         if (owner instanceof com.he.vantuz.module.combat.MaceKiller) {
             return switch (name) {
                 case "SyncKillAura" -> "Синхронизация MaceKiller (Force) с KillAura (Click): после spoofFall включается кулдаун, и на это время KillAura не наводится и не перехватывает клик.";

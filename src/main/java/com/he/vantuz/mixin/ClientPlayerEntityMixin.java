@@ -34,11 +34,6 @@ public class ClientPlayerEntityMixin {
     private void vantuz$afterTickMovement(CallbackInfo info) {
         ClientPlayerEntity player = (ClientPlayerEntity) (Object) this;
 
-        Freecam freecam = Freecam.INSTANCE;
-        if (freecam != null && freecam.isEnabled()) {
-            freecam.freeze(player);
-        }
-
         // AllDirections has no forward movement, so vanilla's shouldStopSprinting()
         // clears the flag every tick. Restore it only while the same vanilla
         // restrictions allow a vanilla sprint start (hunger/flying, blindness,

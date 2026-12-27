@@ -396,3 +396,11 @@ tasks.register('sprintCheck', JavaExec) {
     enableAssertions = true
 }
 check.dependsOn sprintCheck
+
+tasks.register('hitboxesCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.vantuz.module.combat.HitboxesCheck'
+    enableAssertions = true
+}
+check.dependsOn hitboxesCheck

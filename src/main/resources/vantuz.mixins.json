@@ -5,9 +5,12 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "AbstractBlockStateMixin",
+    "XRayLightMixin",
+    "WorldRendererCullingMixin",
     "AnchorPlacementMixin",
     "AnchorUpdateMixin",
     "AbstractTextureAccessor",
+    "AttackRangeComponentMixin",
     "BlockMixin",
     "GlyphAtlasTextureMixin",
     "BossBarHudAccessor",
